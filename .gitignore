@@ -1,0 +1,5 @@
+# JetBrains settings
+.idea/
+# build related
+build/
+net_emu.bin
