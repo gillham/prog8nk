@@ -36,7 +36,13 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
   project's source files, listed in `file.nk`, to a compile server on a
   modern machine and receives the built program or the compiler's errors.
   `README.md` describes `file.nk` and the protocol.
-- The server is `nkd.py` in the separate `../prog8nkd` project.
+- The server is `nkd.py` in the separate `../prog8nkd` project (its own
+  repository).  Its `PROTOCOL.md` is the protocol, version 2 (records
+  with a type and a length; the server converts the character sets);
+  `nkc/nkc.py` there is a client in Python and `test_nkd.py` its tests.
+  nk (`src/nk.p8`, the block `build`) speaks it.  `src/nkcli.p8` speaks
+  version 1, which is `nkd_v1.py` there.  `nkctl.py` there is the
+  control program of nk's agent (`PROTOCOL.md`, "The control agent").
 - The next step is a combined tool with a user interface: nk with
   **uilib** (windows, menus, dialogs, lists, text views, an editor).
   `docs/UILIB.md` says what nk needs to know about it.
@@ -52,9 +58,33 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
     its `src/`.  Read them there, never edit them: changes go to the
     library's own repository.
 - This project uses `make` with the `Makefile`:
-  - `make` builds `build/nkc64.prg` and `build/nkcx16.prg`.  The
-    `-srcdirs` come from `p8lib srcdirs -target <t> -own` (this project's
-    `src` and `src/<t>` first, then the libraries').
+  - `make` builds nk, `build/nkc64.prg` and `build/nkcx16.prg`, each with
+    its overlays in a `.non` file beside it, and prints what they take of
+    memory (`-meminfo`); and `build/nkclic64.prg` and
+    `build/nkclicx16.prg`, the first, command line nk (`src/nkcli.p8`),
+    which speaks the first protocol.
+  - The `-srcdirs` come from `p8lib srcdirs -target <t> -own` (this
+    project's `src` and `src/<t>` first, then the libraries').  A module
+    here replaces a library's of the same name where the library allows
+    it (`src/c64/uilib_editstore.p8`).
+  - `make disk` writes `build/nk.d81` (the C64 program as `nk`, and
+    `nkc64.non`); `make emu-c64` runs it in VICE with an REU.  VICE has no
+    network: Build then says so in the log.
+  - `make test` puts the new program and overlays into the test disk of
+    the C64 Ultimate (`/USB0/nktest.d81`, fetched, changed and sent back,
+    so that what was saved on it stays) and mounts it on drive 8.
+  - `make test-auto` (`tools/autotest.sh`) is a whole build on the C64
+    Ultimate with no key pressed: nkd started here, the autostart build
+    of nk (`test/auto/nk_features.p8`), and the program that nk wrote on
+    its disk compared with the server's.  It needs `../prog8nkd` and
+    leaves `/USB0/nkauto.d81` mounted.
+  - `make test-agent` (`tools/agenttest.sh`) drives nk on the C64
+    Ultimate through its control agent (`src/nk_agent.p8`, in the build
+    with `test/agent/nk_features.p8`): `nkctl.py` of `../prog8nkd` runs
+    `test/agent/build.nkctl`, which types a program, saves it and builds
+    it, and prints nk's screen as text.  Write such a script to try a
+    change of the user interface on the machine; the commands are at the
+    top of `nkctl.py`.  It leaves `/USB0/nkagent.d81` mounted.
   - There is no `make check` yet.  For a quick check run `p8c -check` with
     the same `-target` and `-srcdirs` as the Makefile.
 - `prog8c` (the reference compiler) can be a second opinion on code that
@@ -65,6 +95,16 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
 - The program goes in `src/`: `src/nk.p8`, and target specific code in a
   target directory, in a file named after the module with `_platform.p8`
   appended (`src/c64/nk_platform.p8`, imported with `%import nk_platform`).
+  The platform file also has the target's list of overlays.
+- After a change to nk, look at `make`'s memory lines: the C64's main
+  program has to end below $ac00 (the font is at $b000, and the text's
+  cache needs a page or more), and an overlay holds 4064 bytes.
+- A feature for tests is a constant of `src/nk_features.p8`, which a
+  test build replaces with its own file (`test/auto`, `test/agent`: each
+  has every constant).  Check that the ordinary build's memory does not
+  grow by it: a `defer` in an `if` of such a constant stays in the
+  program, and a block of which nothing is left cannot be named in a
+  platform's `%overlay` list or keep constants (see `src/nk_agent.p8`).
 - Try to keep code portable between the C64 and the X16; ask when unsure.
 - Commit only when the user asks.
 

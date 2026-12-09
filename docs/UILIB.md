@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `c6b0220`, which has all of this.  What an
+`p8lib.lock` pins uilib at `45145fc`, which has all of this.  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -26,6 +26,16 @@ IDE-type tool needs came in these, since `8f085b9`:
 - `ceec838` the OSCII font demo in the VIC-II's bank 2 when the program
   has overlays (see "Things to watch").
 - `c6b0220` `p8lib.toml` names the README as uilib's documentation.
+- `2bd7427` (and those before it since `c6b0220`) the page store: the
+  editor's text in the REU; undo (`edit_undo()`); `edit_init()` returns a
+  bool.
+- `b8e63fc` `p8lib.toml` says which of uilib's modules a project may
+  replace with its own (`uilib_features`, `uilib_editstore`).
+- `45145fc` a key put in the KERNAL's buffer, or handed out at its GETIN
+  vector, takes its modifiers from SHFLAG ($028d) while the scanner runs
+  (see "Testing").
+- `2194cc0` `make test`: `tools/uictl.py` runs nkctl's script commands
+  against uilib's demos from outside (see "Testing").
 
 A later uilib comes with `p8lib update`.
 
@@ -70,6 +80,10 @@ main {
   (`USE_XMEM`, `USE_CLIPBOARD`, the file list's size ...).  As with
   `socket_features.p8`: to change one, copy the whole file, with every
   constant, into this project's `src/`.
+- **A module of this project in place of a library's** (such a copy, or
+  `src/c64/uilib_editstore.p8`): `p8lib srcdirs -own` takes it when the
+  library's `p8lib.toml` says the module may be replaced (uilib from
+  `b8e63fc`), and stops with "the module ... is there twice" otherwise.
 
 ## What fits an nk tool
 
@@ -90,9 +104,28 @@ Open, Save, Save as, New and Quit.
 ## The editor and its store
 
 - `uilib_edit` keeps the text in p8vi's text store, copied into uilib's
-  `src/store/` (the gap buffer), with uilib's names: the blocks
-  `uilib_store`, `uilib_pos` and `uilib_fastmem`.  Whether the text was
-  changed since it was loaded or saved is `uilib_store.modified`.
+  `src/store/`, with uilib's names: the blocks `uilib_store`, `uilib_pos`
+  and `uilib_fastmem`.  Whether the text was changed since it was loaded
+  or saved is `uilib_store.modified`.
+- There are two stores, and `uilib_editstore.p8` chooses one.  The
+  default is the **gap buffer**, the text in main memory.  The **page
+  store** keeps it in 1 KB pages in a kept region of the REU (through
+  p8c's `xmem` and `xpages`), up to 64 KB, with undo and yank in pages
+  too; of the memory given to `edit_init()` it takes up to four pages as
+  a cache.  nk's C64 build has it: `src/c64/uilib_editstore.p8` is the
+  one line `%import uilib_pagestore`.  The region's name is
+  `uilib_pagemem.region_name` (nk: "nk_text", set in
+  `nk_platform.text_setup()` before `edit_init()`), its size
+  `uilib_pagemem.pages_wanted` (80 pages at most, the default).  It costs
+  about 6.5 KB more code than the gap buffer and 768 bytes of buffers.
+- `edit_init()` returns false when there is no REU or no room in it;
+  `xmem.require()` then says what is missing.
+- `uilib.edit_undo()` undoes the last run of typing or deleting, and
+  redoes it when called again; false when there is nothing to undo.
+- For other files kept in the REU (a "ramdisk" of sources and binaries):
+  `xmem.keep(name, size)` regions, with the text copied out of the editor
+  with `uilib_store.chunk_read()` (as `edit_save()` does) and back with
+  `read_room()` / `read_done()` (as `edit_load()` does).
 - The store has `uilib.EDIT_MARKS` marks; the program gives nothing (an
   older uilib wanted `main.BUFFER_MARKS`).
 - The text goes in the memory after the program:
@@ -103,14 +136,33 @@ Open, Save, Save as, New and Quit.
 ## Memory
 
 uilib's editor demo, which has the dialogs, file picker, Save as and the
-editor: the program is about 29-30 KB (the store about 3.5 KB of it), and
-the room left for the text is about 20 KB on the C64, 13 KB in the C64's
-REU build (it ends below the overlays' window at $c000) and 9 KB on the
-X16 (main memory ends at $9f00).  Fixed buffers are about 5 KB of it on
+editor (`45145fc`): the C64 build, with the gap buffer, ends at $8501,
+which leaves about 18 KB for the text up to $cfe0 (1 KB of it for undo).
+The C64's REU build, with the page store and its file commands in an
+overlay, ends at $b400: three of the cache's 1 KB pages fit below the
+overlays' window at $c000, and the text, up to 64 KB, is in the REU.  On
+the X16 the room is about 9 KB (main memory ends at $9f00).  Fixed buffers are about 5 KB of it on
 the C64 and 7 KB on the X16 (the screen save buffer, 2 KB, 4 KB on the
 X16; the file picker's names, 2 KB).  With the socket library added the
 C64 will be tight: the REU (`USE_XMEM`, overlays) or the page store for
 the text are the ways out.  The X16's banked RAM is not used yet.
+
+### nk's own numbers (2026-12-09)
+
+`make` prints them (`-meminfo`).  C64: the main program ends at $9dff,
+below the font at $b000, which leaves four pages for the text's cache;
+ten overlays (`src/c64/nk_platform.p8` has the list and says what is in
+each), 34 KB in `nkc64.non`.  X16: three overlays (RAM banks 2 to 4), the
+gap buffer, about 6 KB for the text.  Without overlays neither fits.
+Besides uilib's widgets, the overlays have the socket library (its two
+parts in two overlays: together they are over 4 KB), `diskio`, `xrects`,
+`xstream`, the font and the page store's setup.
+
+Only public subroutines can be named in an `%overlay` list: most of the
+page store's undo code is private and stays in main memory.  A size for
+each block and subroutine comes from `p8c -overlayinfo` when the program
+builds; when it is too long to build, from the labels file of an assembly
+without the size check.
 
 ## Things to watch
 
@@ -119,10 +171,13 @@ the text are the ways out.  The X16's banked RAM is not used yet.
   uilib.done()`), an older p8c kept every unused subroutine that had a
   `defer`.  If a build is larger than it should be with an older p8c,
   look for `prog8_invoke_defers` of unused subs in the `.asm`.
-- **The interrupt**: the C64's keyboard scanner goes into the interrupt
-  with `sys.set_irq` (`keyboard.on()` in `uilib.init()`).  If the socket
-  driver or nk needs an interrupt routine of its own, it has to call
-  `keyboard.step()` from it instead (p8c's `lib/docs/keyboard.md`, "A
+- **The interrupt**: the C64's keyboard scanner puts its own routine in
+  the KERNAL's interrupt vector (CINV, $0314; `keyboard.on()` in
+  `uilib.init()`): the scan, then the KERNAL's clock (`UDTIM`, which also
+  looks at STOP) and the end of its routine at $ea7e, without the
+  KERNAL's own keyboard scan, so SHFLAG and the KERNAL's buffer are left
+  to programs.  If the socket driver or nk needs an interrupt routine of
+  its own, it has to call `keyboard.step()` from it instead (p8c's `lib/docs/keyboard.md`, "A
   program with an interrupt routine of its own").
 - **The REU**: uilib keeps saved screens there in an REU build
   (`USE_XMEM`, on when the program has overlays) through p8c's `xmem`,
@@ -150,3 +205,25 @@ uilib's demos run in VICE with keys typed by `-keybuf`; its `AGENTS.md`,
 `-keymap 1` on every launch.  A build with overlays starts from a disk
 image that has its `.non` file (uilib's `make emu-c64reu DEMO=oscii`).  The network parts need the C64 Ultimate (see
 `docs/SOCKETS.md`); the user loads builds onto it.
+
+Since `45145fc` a key from the KERNAL's buffer takes its modifiers from
+SHFLAG ($028d) while the scanner runs (uilib's README, "Keys from a test
+(C64, VIC-20)"): so C=-S or shift with a cursor key can be typed from
+outside.  nk's control agent does it that way (`src/nk_agent.p8` hands
+the key out at the KERNAL's GETIN vector and `nk_platform.key_modifiers()`
+writes SHFLAG): `key c=-s shift-left` in a script of `nkctl.py`, see
+`make test-agent` in `AGENTS.md`.  The key goes out through the GETIN
+vector, not through the KERNAL's buffer at $0277/$c6, so the README's
+ten-key limit does not apply (the agent takes 64 keys per record).
+Right shift cannot be given; cursor left and up are their own codes.
+
+uilib tests its own demos with the same script commands: its
+`tools/uictl.py` (`key`, `type`, `line`, `wait`, `expect`, `absent`,
+`screen`, `sleep`, `quit`; no `info`) types into a program from outside,
+through the KERNAL's buffer and SHFLAG, and reads screen memory: in VICE
+through its binary monitor, or on the Ultimate through `c64u`.  `make
+test` in uilib runs `test/<demo>.uictl` on its C64 and C64 REU builds
+(uilib's README, "Testing with uictl").  A script for nkctl runs under
+uictl too while it does not use `info`, so a piece of nk's user
+interface can be tried in VICE without the network, if the program
+reads its keys with the scanner.

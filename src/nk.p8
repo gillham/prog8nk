@@ -1,612 +1,856 @@
-; Prog8 options
-;%encoding iso
-%encoding petscii
-%zeropage basicsafe
-
-; Prog8 libraries
+; Network Kompile: an editor with a menu bar, a build log and the
+; project's settings, which sends the sources to a compile server (nkd)
+; and gets the program back.
+;
+; The editor is uilib_edit, with uilib's menus, dialogs and log.  Build
+; saves the text, sends it (and the other files of nk.conf) to the server,
+; shows what the toolchain says as it comes, and writes the files that come
+; back to the disk.  The protocol is version 2: PROTOCOL.md of the server's
+; repository (prog8nkd).
+;
+; F1 opens the menus (or C= and a menu's hotkey: C=-F, C=-B, C=-P), F3
+; saves, F5 builds, F7 shows the log; C=-O opens a file, C=-S saves, C=-Z
+; undoes, C=-Q or STOP quits.
+;
+; On the C64 the program has overlays and needs an REU (the list of
+; overlays, the font and the text's page store are in
+; src/c64/nk_platform.p8).
+%import textio
+%import strings
 %import conv
 %import diskio
-%import strings
-%import textio
-
-; local modules
+%import uilib
+%import uilib_menu
+%import uilib_dialog
+%import uilib_status
+%import uilib_text
+%import uilib_files
+%import uilib_edit
 %import socket_platform
+%import xstream
+%import nk_features
+%import nk_agent
 %import nk_platform
 
 main {
-    const uword bufsize = 8 * 256
-    uword cfgbuf = memory("cfg", bufsize, 256)
-    str cfgfile = "file.nk"
-    str line = " " * 50
-    uword bufptr
+    const ubyte CMD_NEW = 1
+    const ubyte CMD_OPEN = 2
+    const ubyte CMD_SAVE = 3
+    const ubyte CMD_SAVE_AS = 4
+    const ubyte CMD_DRIVE = 5
+    const ubyte CMD_QUIT = 6
+    const ubyte CMD_BUILD = 7
+    const ubyte CMD_LOG = 8
+    const ubyte CMD_CONNECT = 9
+    const ubyte CMD_SETTINGS = 10
+    const ubyte CMD_ABOUT = 11
+    const ubyte CMD_MENU = 12
+    const ubyte CMD_UNDO = 13
 
-    ; socket id
-    ubyte sockfd
+    uilib.MenuItem[8] file_items = [
+        ["&New", CMD_NEW, 0],
+        ["&Open...", CMD_OPEN, 0],
+        ["&Save", CMD_SAVE, 0],
+        ["Save &as...", CMD_SAVE_AS, 0],
+        ["&Drive...", CMD_DRIVE, 0],
+        [uilib.NULL, 0, 0],
+        ["A&bout", CMD_ABOUT, 0],
+        ["&Quit", CMD_QUIT, 0]
+    ]
+    uilib.MenuItem[4] build_items = [
+        ["&Build", CMD_BUILD, 0],
+        ["&Log", CMD_LOG, 0],
+        [uilib.NULL, 0, 0],
+        ["&Test connection", CMD_CONNECT, 0]
+    ]
+    uilib.MenuItem[1] options_items = [
+        ["&Settings...", CMD_SETTINGS, 0]
+    ]
+    uilib.Menu[3] menus = [
+        ["&File", &&file_items[0], len(file_items), 0],
+        ["&Build", &&build_items[0], len(build_items), 0],
+        ["O&ptions", &&options_items[0], len(options_items), 0]
+    ]
 
-    ; file buffer
-    const uword filebufsize = 20000
-    uword filebuf = memory("file", filebufsize, 256)
-    uword filesize
+    ; (the platform sets the theme, for a font with box lines of its own)
+    uilib.Style style = [uilib.NULL, uilib.COLOR_LIGHT_GRAY, uilib.COLOR_RED, uilib.COLOR_DARK_GRAY, uilib.NULL]
+    uilib.MenuBar bar = [&&menus[0], len(menus), 0, &&style]
 
-    ; receive buffer
-    const uword recvbufsize = nk.recvbufsize
-    uword recvbuf = memory("recv", recvbufsize, 256)
-    uword recvbufptr
-    uword recvsize
+    uilib.StatusItem[4] status_items = [
+        ["F1 Menu", uilib.KEY_F1, CMD_MENU],
+        ["F3 Save", uilib.KEY_F3, CMD_SAVE],
+        ["F5 Build", uilib.KEY_F5, CMD_BUILD],
+        ["F7 Log", uilib.KEY_F7, CMD_LOG]
+    ]
+    uilib.StatusLine status_line = [&&status_items[0], len(status_items), 0, &&style]
 
-    ; extra files
-    const ubyte EXTRA_SLOT          = 17
-    const uword extrabufsize        = 170
-    uword extrabuf                  = memory("extra", extrabufsize, 256)
-;    uword extrabufptr
-    ubyte extracount
-;    uword[] extras = [$0000] * 10   ; array of ">EXTRA:filename" lines
+    ; C64 OS's keys; the menus' hotkeys (F, B, P) are not among them
+    uilib.KeyCommand[4] key_commands = [
+        ['o', uilib.MENU_MODS, CMD_OPEN],
+        ['s', uilib.MENU_MODS, CMD_SAVE],
+        ['q', uilib.MENU_MODS, CMD_QUIT],
+        ['z', uilib.MENU_MODS, CMD_UNDO]
+    ]
 
-    ; working space
-;    str tempstring = " " * 30       ; temporary buffer for string conversions
+    ; the text's file name; empty for a new text
+    str name = "?" * 16
+    str save_error = "?" * 64
+    uilib.EditView view = [name, 0, 1, 0, 0]
 
-    ; parsed parameters (used to connect)
-    str host    = " " * 80          ; IP address or FQDN only (what size for IPv6?)
-    uword port  = 8056              ; default port
+    ; the build log: in extended memory where the build has it
+    const uword LOG_SIZE = 1024
+    const uword XLOG_SIZE = 16384
+    uilib.TextBuffer log = [memory("nk_log", if uilib.XMEM 1 else LOG_SIZE, 1), LOG_SIZE, 0, 0]
+    uilib.TextView log_view = [&&log, "Log", 0, 1, 0, 0]
 
-    ; project / binary name
-    str binary = " " * 17           ; 16 char max filename
+    ; the settings, as nk.conf has them (config)
+    str host = "?" * 39
+    str port = "?" * 5
+    str client = "?" * 15
+    str target = "?" * 15
+    str main_file = "?" * 16
+    str extra_file = "?" * 16
 
-    ; parameters send through to server
-    str project = " " * 30          ; ">PROJECT:filename" (16 char max filename)
-    str files   = " " * 10          ; ">FILES:NN"
-    ubyte filecount                 ; the number of files calculated
-    ubyte filecount_chk             ; the number of files from >FILES:NN
-    str client  = " " * 30          ; ">CLIENT:username"
-    str source  = " " * 30          ; ">MAIN:filename" (16 char max filename)
-    str target  = " " * 30          ; ">TARGET:cx16prog8"
-    str sourcefile  = " " * 17      ; filename from above
-    str done    = iso:">DONE"       ; message when file transfer is done
-    str compile = iso:">COMPILE"     ; message sent to request compilation
+    str text = "?" * 79             ; for messages and log lines
 
-    ; flags
-    bool recvfull
+    ; one buffer for nk.conf and for the records of a build: a record's
+    ; three bytes, its payload and a 0 after it
+    const uword IO_SIZE = 3 + 512 + 1
+    uword io = memory("nk_io", IO_SIZE, 1)
 
     sub start() {
-;        ubyte index
-        ubyte i
+        uilib.init()
+        defer uilib.done()
         txt.lowercase()
-
-        txt.print("Network Kompile v0.1")
-        txt.nl()
-
-        ; platform specific init
-        nk.init()
-
-        ; set client to unknown by default
-        void strings.copy(">CLIENT:unknown", client)
-
-        ; needs better error checking
-        uword count = read_file(cfgfile, cfgbuf, bufsize)
-        if count > 0 {
-            ; null terminate after the last byte of the file
-            cfgbuf[count] = 0
-            ; txt.print("#" * 20)
-            ; txt.nl()
-            ; txt.print(cfgbuf)
-            ; txt.print("#" * 20)
-            ; txt.nl()
-        } else {
-            txt.nl()
-            txt.print("No bytes read?")
-            txt.nl()
-            sys.exit(1)
+        void uilib.textbuf_open(&&log, "nk_log", XLOG_SIZE)
+        build.setup()
+        nk_platform.text_setup()
+        bool ready = uilib.edit_init(sys.progend(), nk_platform.text_top())
+        if uilib.XMEM and not xmem.require()
+            ready = false
+        if not ready {
+            txt.print("no memory for the text\npress a key")
+            void uilib.getkey()
+            return
         }
+        nk_platform.screen_start()
+        defer nk_platform.screen_stop()
+        defer build.done()
 
-        if not socket.init() {
-            txt.print("Network init failed: ")
-            txt.print(socket.strerror(socket.errno))
-            txt.nl()
-;            txt.print("Try: LOAD\"NET.BIN\" manually.")
-;            txt.nl()
-            sys.exit(1)
-        }
-        defer socket.close_all()            ; on every way out, also sys.exit()
+        name[0] = 0
+        uilib.textbuf_clear(&&log)
+        view.width = uilib.screen_width
+        view.height = uilib.screen_height - 3
+        log_view.width = uilib.screen_width
+        log_view.height = uilib.screen_height - 3
+        status_line.row = uilib.screen_height - 1
+        txt.cls()
+        uilib.menubar_draw(&&bar)
+        uilib.statusline_draw(&&status_line)
+        uilib.menu_set_shortcuts(&&key_commands[0], len(key_commands))
 
-        ; debug
-        txt.print("Parsing config file...")
-        txt.nl()
-        ubyte dbgcount = 0
-        while read_line() {
-            ; debug
-          ;  txt.nl()
-          ;  txt.nl()
-          txt.print(line)
-          txt.nl()
-          ;  txt.nl()
-          ;dbgcount++
-          ;if dbgcount > 10
-          ;  repeat {}
-            if strings.startswith(line, ">HOST:") {
-                parse_host()
+        config.defaults()
+        if config.load()
+            message("nk.conf read")
+        else
+            message("no nk.conf: see options, settings")
+        if nk_features.AGENT
+            agent.start()
+        if nk_features.AUTOSTART
+            autostart()
+
+        repeat {
+            ubyte key = uilib.edit_run(&&view, &&style)
+            ubyte command = uilib.statusline_command(&&status_line, key)
+            if command == 0
+                command = uilib.key_command(&&key_commands[0], len(key_commands), key)
+            if key == uilib.KEY_ESCAPE
+                command = CMD_QUIT
+            if command == 0 {
+                ; C= and a menu's hotkey
+                ubyte index = uilib.menubar_find(&&bar, key)
+                if index != 255
+                    command = uilib.menubar_run(&&bar, index)
             }
-            if strings.startswith(line, ">PROJECT:") {
-                ; copy & convert entire line
-                 ascii_copy_string(&line, project)
-                ; copy filename to use later to save the binary.
-                void strings.ncopy(&line+9, binary, 16)
-            }
-            if strings.startswith(line, ">TARGET:") {
-                ; copy & convert entire line
-                ascii_copy_string(&line, target)
-            }
-            if strings.startswith(line, ">FILES:") {
-                ; copy & convert entire line
-                 ascii_copy_string(&line, files)
-                ; also save as a ubyte in case we need it
-                filecount_chk = conv.str2ubyte(&line + 7)
-            }
-            if strings.startswith(line, ">MAIN:") {
-                ; copy & convert entire line
-                 ascii_copy_string(&line, source)
-                ; copy just filename
-                void strings.ncopy(&line+6, sourcefile, 16)
-                filecount=1
-            }
-            if strings.startswith(line, ">EXTRA:") and extracount < extrabufsize / EXTRA_SLOT {
-                void strings.ncopy(&line+7, extrabuf + (extracount * EXTRA_SLOT), 16)
-                extracount++
-                filecount++
-            }
-        }
-
-         txt.print("########## parsed config ##########")
-         txt.nl()
-         txt.print("host: ")
-         txt.print(host)
-         txt.nl()
-         txt.print("port: ")
-         txt.print_uw(port)
-         txt.nl()
-         ; project name with resulting binary filename
-         txt.print(project)
-         txt.nl()
-         ; number of files to send
-         txt.print(files)
-         txt.nl()
-         ; main source file
-         txt.print(source)
-         txt.nl()
-         ; any extra files
-         if extracount > 0 {
-             txt.print("extra files: ")
-             for i in 0 to extracount-1 {
-                txt.print(extrabuf + (i * EXTRA_SLOT))
-                txt.spc()
-             }
-             txt.nl()
-         }
-         ; validation check
-         if filecount == filecount_chk {
-            txt.print("calculated file count consistent\n")
-        } else {
-            txt.print("file count: ")
-            txt.print_ub(filecount)
-            txt.print(" does not match >FILES: ")
-            txt.print_ub(filecount_chk)
-            txt.nl()
-        }
-
-        ; create a socket
-        sockfd = socket.create(socket.SOCK_STREAM)
-
-        ; debug
-        txt.print("connecting to: ")
-        txt.print(host)
-        txt.chrout(':')
-        txt.print_uw(port)
-        txt.nl()
-
-        ; read main source file first
-        filesize = read_file(sourcefile, filebuf, filebufsize)
-        if filesize == 0 {
-            txt.print("failed to read: ")
-            txt.print(sourcefile)
-            txt.nl()
-            sys.exit(1)
-        }
-
-        ; null terminate file contents
-        filebuf[filesize] = 0
-        ; append :filesize to this line
-        fixup_file(source, filesize)
-
-        ; connect to host/port
-        if not socket.connect(sockfd, host, port) {
-            txt.print("connection failed: ")
-            txt.print(socket.strerror(socket.errno))
-            txt.nl()
-            sys.exit(1)
-        }
-        txt.print("connected\n")
-
-        txt.print("sending data\n")
-        ; project line (with compiled binary name)
-        void socket.send_string(sockfd, project)
-        void socket.send_byte(sockfd, $0a)
-
-        ; target line (with platform/toolchain)
-        void socket.send_string(sockfd, target)
-        void socket.send_byte(sockfd, $0a)
-
-        ; file count
-        void socket.send_string(sockfd, files)
-        void socket.send_byte(sockfd, $0a)
-
-        ; main source file
-        void socket.send_string(sockfd, source)
-        void socket.send_byte(sockfd, $0a)
-        ; void socket.send(sockfd, filebuf, filesize)
-        txt.print("sent bytes: ")
-        txt.print_uw(socket.send_all(sockfd, filebuf, filesize))
-        txt.nl()
-        void socket.send_byte(sockfd, $0a)
-
-        ; send a blank line prior to ">DONE"
-        ; FIXME: this is causing an extra linefeed in the file.
-        ;void socket.send_byte(sockfd, $0a)
-
-        ; ">DONE" marker for file
-        void socket.send_string(sockfd, done)
-        void socket.send_byte(sockfd, $0a)
-
-        ; send any EXTRA files
-        i = 0
-        repeat extracount {
-            ; read main source file first
-            txt.nl()
-            txt.print("EXTRA file: ")
-            txt.print(extrabuf + (i * EXTRA_SLOT))
-            txt.nl()
-            filesize = read_file(extrabuf + (i * EXTRA_SLOT), filebuf, filebufsize)
-            if filesize == 0 {
-                txt.print("failed to read: ")
-                txt.print(extrabuf+(i * EXTRA_SLOT))
-                txt.nl()
-                void socket.close(sockfd)
-                sys.exit(1)
-            }
-
-            ; convert filename in place now that we read it from disk
-            ascii_copy_string(extrabuf + (i * EXTRA_SLOT), extrabuf + (i * EXTRA_SLOT))
-
-            ; null terminate file contents
-            filebuf[filesize] = 0
-
-            ; send ">EXTRA:"
-            void socket.send_string(sockfd, iso:">EXTRA:")
-            ; send filename
-            void socket.send_string(sockfd, extrabuf + (i * EXTRA_SLOT))
-            ; send ':'
-            void socket.send_byte(sockfd, ':')
-            ; send filesize
-            void socket.send_string(sockfd, conv.str_uw(filesize))
-            void socket.send_byte(sockfd, $0a)
-            
-            ; void socket.send(0, filebuf, filesize)
-            txt.print("sent bytes: ")
-            txt.print_uw(socket.send_all(sockfd, filebuf, filesize))
-            txt.nl()
-            void socket.send_byte(sockfd, $0a)
-
-            ; send a blank line prior to ">DONE"
-            ;void socket.send_byte(sockfd, $0a)
-
-            ; ">DONE" marker for file
-            void socket.send_string(sockfd, done)
-            void socket.send_byte(sockfd, $0a)
-            i++
-        }
-        ; ">COMPILE" command
-        void socket.send_string(sockfd, compile)
-        void socket.send_byte(sockfd, $0a)
-
-        txt.print("File sent, waiting a few seconds for compile...")
-        txt.nl()
-
-        ; delay 1 second
-        ;sys.wait(60)
-
-        ; read responses
-        getdata()
-
-        ; txt.nl()
-        ; txt.print("recvsize: ")
-        ; txt.print_uw(recvsize)
-        ; txt.nl()
-
-        while recv_line() {
-            ; debug
-            if line[0] == iso:'>' {
-                txt.print(line)
-                txt.nl()
-            }
-            if strings.startswith(line, iso:">ERROR") {
-                txt.print("Compile error")
-                txt.nl()
-                ; goto the next line right away
-                ; so we don't print ">ERROR" keyword
-                continue
-            }
-            if strings.startswith(line, iso:">OUTPUT") {
-                txt.print("Compiler output")
-                txt.nl()
-                ; goto the next line right away
-                ; so we don't print ">OUTPUT" keyword
-                continue
-            }
-            if strings.startswith(line, iso:">BINARY") {
-                if recvfull {
-                    txt.print("binary too large, not saved\n")
-                    break
+            if command == CMD_MENU
+                command = uilib.menubar_run(&&bar, 0)
+            when command {
+                CMD_NEW -> files.new()
+                CMD_OPEN -> files.open()
+                CMD_SAVE -> void files.save()
+                CMD_SAVE_AS -> void files.save_as()
+                CMD_DRIVE -> files.drive()
+                CMD_UNDO -> {
+                    if not uilib.edit_undo()
+                        message("nothing to undo")
                 }
-                txt.print("Binary received...")
-                ; debug
-                ;print_ascii(line)
-                txt.nl()
-                if diskio.exists(binary) {
-                    txt.print("deleting: ")
-                    txt.print(binary)
-                    txt.nl()
-                    diskio.delete(binary)
+                CMD_BUILD -> build.run()
+                CMD_CONNECT -> build.test()
+                CMD_LOG -> show_log()
+                CMD_SETTINGS -> config.edit()
+                CMD_ABOUT -> void uilib.msg_box("About", "network kompile\nedit here,\ncompile there", "&Ok", &&style)
+                CMD_QUIT -> {
+                    if files.may_lose()
+                        break
                 }
-                void file_write(binary, recvbuf + recvbufptr, recvsize - recvbufptr)
-                void socket.close(sockfd)
-                txt.print("socket closed")
-                txt.nl()
-                sys.exit(0)
             }
-            ; output lines from '>OUTPUT' or '>ERROR' etc
-            print_ascii(line)
-            txt.nl()
         }
-        ; txt.print("recvbuf:")
-        ; txt.nl()
-        ; txt.print(recvbuf)
-        txt.nl()
-
-        void socket.close(sockfd)
-        txt.print("socket closed")
-        txt.nl()
+        ; (not a defer: that would stay in a program without the agent)
+        if nk_features.AGENT
+            agent.stop()
+        txt.cls()
     }
 
-    ; copy a null terminated string while converting to ascii
-    sub ascii_copy_string(uword src, uword dest) {
-        ubyte i = 0
-        while src[i] != $00 {
-            dest[i] = pet2ascii(src[i])
-            i++
+    ; a test's way in (nk_features.AUTOSTART): the main file of nk.conf is
+    ; opened and built, with no key pressed
+    sub autostart() {
+        if main_file[0] == 0
+            return
+        void strings.copy(main_file, name)
+        if uilib.edit_load(name)
+            build.run()
+        else {
+            name[0] = 0
+            message("autostart: the main file could not be read")
         }
-        ; null terminate string
-        dest[i] = 0
     }
 
-    ; append :filesize to string
-    sub fixup_file(uword fpointer, uword fsize) {
-        ubyte strlen = strings.length(fpointer)
-        uword sizeptr = conv.str_uw(fsize)
-        ubyte sizelen = strings.length(sizeptr)
-
-        ; add ":" to end of string
-        fpointer[strlen] = ':'
-        ; copy number string
-        void strings.copy(sizeptr, fpointer + strlen + 1)
-        ; null terminate
-        fpointer[strlen + sizelen + 1] = 0
+    ; the log, with its last lines
+    sub show_log() {
+        uilib.textview_run(&&log_view, &&style, true)
     }
 
-    ; parse ">HOST:" lines
-    sub parse_host() {
-        ubyte index
-        bool found
-
-        ; ip or fqdn starts after ">HOST:" at index 6
-        index, found = strings.find(&line + 6, ':')
-        if found {
-            line[6+index] = 0
-            port = conv.str2uword(&line + 7 + index)
-        }
-        ascii_copy_string(&line+6, host)    ; port keeps its default
+    ; the message row, above the status line
+    sub message(str line) {
+        uilib.draw_text(0, uilib.screen_height - 2, line, uilib.screen_width, uilib.text_color, false)
     }
 
+    ; a line for the log, of one or two parts (NULL for none)
+    sub log_line(str first, str second) {
+        uilib.textbuf_add(&&log, first)
+        if second != uilib.NULL
+            uilib.textbuf_add(&&log, second)
+        uilib.textbuf_line(&&log, "")
+    }
+}
 
-    ; reads user provided file into ptextbuf
-    ; returns the number of bytes read.
-    ; returns zero if f_open or f_read fails.
-    sub read_file(uword filename, uword buffer, uword readsize) -> uword {
-        uword count = 0
-        txt.nl()
-        txt.print("reading: ")
-        txt.print(filename)
-        if diskio.f_open(filename) {
-            count = diskio.f_read(buffer, readsize - 1)
-            txt.print(" (")
-            txt.print_uw(count)
-            txt.print(" bytes)")
-            txt.nl()
-        } else {
-            txt.nl()
-            txt.print("\nERROR: failed to open file.\n")
-            txt.nl()
+; the file commands (their data is in main)
+files {
+    sub new() {
+        if may_lose() {
+            uilib.edit_new()
+            main.name[0] = 0
+            main.message("new text")
         }
+    }
+
+    sub open() {
+        if not may_lose()
+            return
+        ubyte height = min(uilib.screen_height - 6, 18)
+        uword file = uilib.file_pick("Open", uilib.NULL, &&main.style, uilib.screen_width / 2 - 10, 2, 20, height)
+        if file == uilib.NULL
+            return
+        void strings.ncopy(file, main.name, len(main.name))
+        main.message("reading...")
+        if not uilib.edit_load(main.name) {
+            main.name[0] = 0
+            void uilib.msg_box("Open", "the file could\nnot be read", "&Ok", &&main.style)
+            main.message("")
+        } else if uilib.edit_cut
+            main.message("too long: the end is left out")
+        else
+            main.message(main.name)
+    }
+
+    sub save() -> bool {
+        if main.name[0] == 0
+            return save_as()
+        main.message("saving...")
+        if not uilib.edit_save(main.name) {
+            ; with the drive's own message, which says why
+            void strings.copy("not saved:\n", main.save_error)
+            void strings.append(main.save_error, uilib.file_error())
+            void uilib.msg_box("Save", main.save_error, "&Ok", &&main.style)
+            main.message("not saved")
+            return false
+        }
+        main.message("saved")
+        return true
+    }
+
+    sub save_as() -> bool {
+        if not uilib.file_save("Save as", main.name, len(main.name) + 1, uilib.NULL, &&main.style) {
+            main.message("not saved")
+            return false
+        }
+        return save()
+    }
+
+    ; the drive for the files and nk.conf
+    sub drive() {
+        if uilib.drive_choose(&&main.style) {
+            void strings.copy("drive ", main.text)
+            void strings.append(main.text, conv.str_ub(uilib.current_drive))
+            main.message(main.text)
+        }
+    }
+
+    ; true if the text may be replaced: it was not changed, or it was saved,
+    ; or the changes are not wanted
+    sub may_lose() -> bool {
+        if not uilib_store.modified
+            return true
+        when uilib.ask_save_changes(if main.name[0] != 0 main.name else "the text", &&main.style) {
+            uilib.ANSWER_SAVE -> return save()
+            uilib.ANSWER_DISCARD -> return true
+        }
+        return false
+    }
+}
+
+; the settings: nk.conf, lines of key=value in the machine's own text
+; encoding (the editor can change it too), and the dialog that edits them
+config {
+    str file = "nk.conf"
+    const uword SIZE = 512          ; (of main.io)
+
+    uword[6] @nosplit keys = ["host", "port", "client", "target", "main", "extra"]
+    uword[6] @nosplit values = [main.host, main.port, main.client, main.target, main.main_file, main.extra_file]
+    ubyte[6] sizes = [len(main.host), len(main.port), len(main.client), len(main.target), len(main.main_file), len(main.extra_file)]
+
+    const ubyte WIDTH = 38
+    const ubyte HEIGHT = 16
+    uilib.Control[14] controls = [
+        [uilib.ControlKind::label, "&Host:", 2, 1, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 1, 26, 0, &main.host, len(main.host) + 1, 0],
+        [uilib.ControlKind::label, "&Port:", 2, 3, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 3, 6, 0, &main.port, len(main.port) + 1, 0],
+        [uilib.ControlKind::label, "C&lient:", 2, 5, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 5, 16, 0, &main.client, len(main.client) + 1, 0],
+        [uilib.ControlKind::label, "&Target:", 2, 7, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 7, 16, 0, &main.target, len(main.target) + 1, 0],
+        [uilib.ControlKind::label, "&Main:", 2, 9, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 9, 17, 0, &main.main_file, len(main.main_file) + 1, 0],
+        [uilib.ControlKind::label, "&Extra:", 2, 11, 0, 0, uilib.NULL, 0, 0],
+        [uilib.ControlKind::input, uilib.NULL, 10, 11, 17, 0, &main.extra_file, len(main.extra_file) + 1, 0],
+        [uilib.ControlKind::button, "&Ok", 2, 13, 0, 0, uilib.NULL, 0, 1],
+        [uilib.ControlKind::button, "&Cancel", 9, 13, 0, 0, uilib.NULL, 0, 0]
+    ]
+    uilib.Dialog dialog = ["Settings", &&controls[0], len(controls), 0, 0, WIDTH, HEIGHT, 1]
+
+    sub defaults() {
+        main.host[0] = 0
+        void strings.copy("8056", main.port)
+        void strings.copy("nk", main.client)
+        void strings.copy(nk_platform.TARGET, main.target)
+        main.main_file[0] = 0
+        main.extra_file[0] = 0
+    }
+
+    ; reads nk.conf from the current drive; false when it is not there
+    sub load() -> bool {
+        if not diskio.f_open(file)
+            return false
+        uword buffer = main.io
+        uword count = diskio.f_read(buffer, SIZE - 1)
         diskio.f_close()
-        return count
+        buffer[count] = 0
+        uword pos = 0
+        while buffer[pos] != 0 {
+            uword line = buffer + pos
+            while buffer[pos] != 0 and buffer[pos] != $0d and buffer[pos] != $0a
+                pos++
+            if buffer[pos] != 0 {
+                buffer[pos] = 0
+                pos++
+            }
+            set(line)
+        }
+        return true
     }
 
-    ; write buffer to output filename.
-    ; XXX: needs better handling of errors.
-    sub file_write(uword filename, uword buffer, uword size) -> bool {
-        bool ok = false
-        ;uword count = 0
-        txt.nl()
-        txt.print("Writing: ")
-        txt.print(filename)
-        txt.nl()
-        txt.print("Expecting ")
-        txt.print_uw(size)
-        txt.print(" bytes")
-        txt.nl()
-        if diskio.f_open_w(filename) {
-            ; check status() here first...
-            ok = diskio.f_write(buffer, size)
-            if not ok {
-                ; should check status() here also.
-                txt.print("\nwrite error\n")
-            }
-        } else {
-            txt.print("\nERROR: failed to open file.\n")
+    ; one line of nk.conf: key=value.  Other lines are left out.
+    sub set(uword line) {
+        ubyte equals
+        bool found
+        equals, found = strings.find(line, '=')
+        if not found
+            return
+        line[equals] = 0
+        ubyte i
+        for i in 0 to len(keys) - 1 {
+            if strings.compare(line, keys[i]) == 0
+                void strings.ncopy(line + equals + 1, values[i], sizes[i])
         }
-        ; file is left in an inconsistent state and 
-        ; zero length if we don't close it properly
-        diskio.f_close_w()
+    }
+
+    ; writes nk.conf to the current drive, in place of the one there: a
+    ; sequential file, as the editor's texts are (uilib's file routines,
+    ; which keep the drive's message for file_error())
+    sub save() -> bool {
+        uilib.write_file_open(file)
+        ubyte i
+        for i in 0 to len(keys) - 1 {
+            put(keys[i])
+            put("=")
+            put(values[i])
+            put("\n")
+        }
+        return uilib.write_file_close()
+    }
+
+    sub put(str part) {
+        uilib.write_file_bytes(part, strings.length(part))
+    }
+
+    ; the dialog, in the middle of the screen; Ok writes nk.conf
+    sub edit() {
+        dialog.col = 0
+        if uilib.screen_width > WIDTH
+            dialog.col = (uilib.screen_width - WIDTH) / 2
+        dialog.row = 2
+        if uilib.screen_height > HEIGHT + 4
+            dialog.row = (uilib.screen_height - HEIGHT) / 2
+        if uilib.dialog_run(&&dialog, &&main.style) == 0 {
+            main.message("settings not changed")
+            return
+        }
+        main.message("writing nk.conf...")
+        if save()
+            main.message("settings saved in nk.conf")
+        else {
+            void strings.copy("nk.conf not saved:\n", main.save_error)
+            void strings.append(main.save_error, uilib.file_error())
+            void uilib.msg_box("Settings", main.save_error, "&Ok", &&main.style)
+            main.message("settings not saved")
+        }
+    }
+}
+
+; Build: the text and the other files of nk.conf go to the server, its
+; lines are shown as they come, and the files it built are kept in
+; extended memory until the connection is closed and then written to the
+; disk.  The protocol's records: a type, a length (low byte first) and so
+; many bytes, of which a sender puts at most 512 in one record.
+build {
+    const ubyte VERSION = 2
+    ; record types (ASCII letters, whatever the program's encoding)
+    const ubyte REC_HELLO = $48     ; H
+    const ubyte REC_PROJECT = $50   ; P
+    const ubyte REC_FILE = $46      ; F
+    const ubyte REC_DATA = $44      ; D
+    const ubyte REC_BUILD = $42     ; B
+    const ubyte REC_LOG = $4c       ; L
+    const ubyte REC_ERROR = $45     ; E
+    const ubyte REC_OUTPUT = $4f    ; O
+    const ubyte REC_END = $5a       ; Z
+    const ubyte FILE_TEXT = 1
+    const ubyte FILE_MAIN = 2
+    const uword PIECE = 512         ; the most bytes of a record's payload
+    const ubyte STATUS_OK = 0
+    const ubyte STATUS_NONE = 255   ; no end record came
+
+    bool net_ready                  ; socket.init() worked
+    ubyte fd
+    bool connected
+    str ascii_host = "?" * 39
+    str project = "?" * 16
+    uword payload                   ; in main.io, behind the record's three bytes
+    ubyte status = STATUS_NONE      ; of the last build
+    long sent                       ; bytes of the file that is being sent
+
+    ; the files that came back: in one stream of extended memory, one
+    ; after the other
+    const long OUT_SIZE = 262144
+    const ubyte OUT_MAX = 4
+    const ubyte OUT_NAME = 17
+    ubyte[xstream.STATE] out
+    bool out_ready
+    bool out_lost                   ; one did not fit
+    ubyte out_count
+    ubyte out_current               ; the one data records belong to; 255: none
+    uword out_names = memory("nk_outnames", OUT_MAX * OUT_NAME, 1)
+    long[OUT_MAX] out_start
+    long[OUT_MAX] out_size
+
+    ; the first error with a place
+    ubyte error_count
+    uword error_line
+    ubyte error_column
+    str error_file = "?" * 16
+    str error_text = "?" * 50
+
+    ; the window with the build's lines
+    uilib.Title live_title = ["Build", uilib.SPACE, uilib.Justify::center, uilib.Alignment::topline, 0]
+    uilib.Window live_window = [uilib.NULL, &&live_title, 0, 0, uilib.NULL, 0, 1, 0, 0]
+    ubyte live_row
+    bool live                       ; it is on the screen
+
+    ; at the program's start, before xmem.require(): room for the files
+    sub setup() {
+        payload = main.io + 3
+        out_ready = xstream.open(&out, "nk_out", OUT_SIZE)
+    }
+
+    sub run() {
+        if main.name[0] == 0 or uilib_store.modified {
+            if not files.save() {
+                main.message("not built: the text is not saved")
+                return
+            }
+        }
+        live_open()
+        error_count = 0
+        out_count = 0
+        out_current = 255
+        out_lost = false
+        status = STATUS_NONE
+        xstream.clear(&out)
+
+        bool done = session()
+        if connected {
+            void socket.close(fd)
+            connected = false
+        }
+        if done and status == STATUS_OK {
+            ubyte i
+            for i in 0 to out_count - 1 {
+                if out_count != 0 and not write_output(i)
+                    status = STATUS_NONE
+            }
+        }
+        if not nk_features.AUTOSTART {
+            say("press a key")
+            void uilib.getkey()
+        }
+        live_close()
+
+        if error_count != 0 {
+            ; the first error: on the message row, and the cursor there
+            void strings.copy(error_file, main.text)
+            void strings.append(main.text, " ")
+            void strings.append(main.text, conv.str_uw(error_line))
+            void strings.append(main.text, ": ")
+            void strings.append(main.text, error_text)
+            main.message(main.text)
+            if strings.compare(error_file, main.name) == 0
+                goto_error()
+        } else if status == STATUS_OK and not out_lost
+            main.message("built")
+        else
+            main.message("not built: see the log (f7)")
+    }
+
+    ; the connection's whole course; true when the end record came
+    sub session() -> bool {
+        say2("build ", main.name)
+        if not connect()
+            return false
+        connected = true
+
+        ; hello: the version, the character set, the client's name
+        payload[0] = VERSION
+        payload[1] = nk_platform.CHARSET
+        void strings.copy(main.client, payload + 2)
+        if not send(REC_HELLO, 2 + strings.length(main.client))
+            return false
+
+        ; the project (the text's name without its ending), a 0, the target
+        void strings.copy(main.name, project)
+        ubyte dot
+        bool found
+        dot, found = strings.rfind(project, '.')
+        if found and dot != 0
+            project[dot] = 0
+        ubyte length = strings.copy(project, payload)
+        length++
+        length += strings.copy(main.target, payload + length)
+        if not send(REC_PROJECT, length)
+            return false
+
+        ; the files: the text here, the main file if it is another, and the
+        ; extra file
+        bool text_is_main = main.main_file[0] == 0 or strings.compare(main.main_file, main.name) == 0
+        if not text_is_main {
+            if not send_disk(main.main_file, FILE_TEXT | FILE_MAIN)
+                return false
+        }
+        if not send_text(if text_is_main FILE_TEXT | FILE_MAIN else FILE_TEXT)
+            return false
+        if main.extra_file[0] != 0 and strings.compare(main.extra_file, main.name) != 0 and strings.compare(main.extra_file, main.main_file) != 0 {
+            if not send_disk(main.extra_file, FILE_TEXT)
+                return false
+        }
+        if not send(REC_BUILD, 0)
+            return false
+        say("building...")
+        return receive()
+    }
+
+    ; a connection to the server of the settings, in fd; false, with the
+    ; reason in the log, when there is none
+    sub connect() -> bool {
+        ; (say2() builds its line in main.text)
+        void strings.copy("connecting to ", main.text)
+        void strings.append(main.text, main.host)
+        void strings.append(main.text, ":")
+        void strings.append(main.text, main.port)
+        say(main.text)
+        if main.host[0] == 0 {
+            say("no host: see options, settings")
+            return false
+        }
+        if not net_ready {
+            nk_platform.net_setup()
+            if not socket.init() {
+                say2("network: ", socket.strerror(socket.errno))
+                return false
+            }
+            net_ready = true
+        }
+        fd = socket.create(socket.SOCK_STREAM)
+        if fd == socket.INVALID_SOCKET {
+            say2("socket: ", socket.strerror(socket.errno))
+            return false
+        }
+        socket.to_ascii(main.host, ascii_host)
+        if not socket.connect(fd, ascii_host, conv.str2uword(main.port)) {
+            say2("connect: ", socket.strerror(socket.errno))
+            void socket.close(fd)
+            return false
+        }
+        return true
+    }
+
+    ; sends the record whose payload is at payload
+    sub send(ubyte kind, uword length) -> bool {
+        main.io[0] = kind
+        main.io[1] = lsb(length)
+        main.io[2] = msb(length)
+        if socket.send_all(fd, main.io, length + 3) == length + 3
+            return true
+        say2("send: ", socket.strerror(socket.errno))
+        return false
+    }
+
+    sub send_file_record(str name, ubyte flags) -> bool {
+        sent = 0
+        payload[0] = flags
+        return send(REC_FILE, 1 + strings.copy(name, payload + 1))
+    }
+
+    ; the editor's text, under its name
+    sub send_text(ubyte flags) -> bool {
+        if not send_file_record(main.name, flags)
+            return false
+        ubyte count = uilib_store.chunks()
+        ubyte chunk = 0
+        while chunk != count {
+            uword bytes
+            uword left
+            bytes, left = uilib_store.chunk_read(chunk)
+            while left != 0 {
+                uword piece = min(left, PIECE)
+                sys.memcopy(bytes, payload, piece)
+                if not send(REC_DATA, piece)
+                    return false
+                sent += piece
+                bytes += piece
+                left -= piece
+            }
+            chunk++
+        }
+        say_size("sent ", main.name, sent)
+        return true
+    }
+
+    ; a file of the disk, a piece at a time
+    sub send_disk(str name, ubyte flags) -> bool {
+        if not send_file_record(name, flags)
+            return false
+        bool ok = true
+        uilib.read_file_open(name)
+        do {
+            uword piece = uilib.read_file_bytes(payload, PIECE)
+            if piece != 0 and not send(REC_DATA, piece) {
+                ok = false
+                break
+            }
+            sent += piece
+        } until uilib.read_file_status != uilib.READ_MORE
+        uilib.read_file_close()
+        if ok and uilib.read_file_status == uilib.READ_ERROR {
+            say2("could not read ", name)
+            ok = false
+        }
+        if ok
+            say_size("sent ", name, sent)
         return ok
     }
 
-    ; read the next line into the temp buffer
-    ; cfgbuf has the file contents
-    ; line holds the line
-    ; bufptr points to the next line
-    sub read_line() -> bool {
-        ubyte i = 0
-
-        if cfgbuf[bufptr] == 0 return false
-
-        while cfgbuf[bufptr] != 0 {
-            ubyte c = cfgbuf[bufptr]
-            bufptr++
-            if c == $0a break
-            if c == $0d {
-                ; eat the LF of a CRLF pair
-                if cfgbuf[bufptr] == $0a
-                    bufptr++
-                break
-            }
-            if i < LINE_MAX {
-                line[i] = c
-                i++
-            }
-        }
-        line[i] = 0
-        return true
-    }
-
-    const ubyte LINE_MAX = 50
-    ; read the next line into the temp buffer
-    ; recvbuf has the server response
-    ; line holds the line temporarily
-    ; recvbufptr points to the next line
-    sub recv_line() -> bool {
-        ubyte i = 0
-        if recvbufptr >= recvsize return false
-        while recvbufptr < recvsize {
-            ubyte c = recvbuf[recvbufptr]
-            recvbufptr++
-            if c == $0a break
-            if c == $0d {
-                ; eat the LF of a CRLF pair
-                if recvbufptr < recvsize and recvbuf[recvbufptr] == $0a
-                    recvbufptr++
-                break
-            }
-            if i < LINE_MAX {
-                line[i] = c
-                i++
-            }
-        }
-        line[i] = 0
-        return true
-    }
-
-    ; convert ascii byte to petscii byte
-    sub ascii2pet(ubyte char) -> ubyte {
-        if char > 64 and char < 91 {
-            char += 128
-            return char
-        } 
-        if char > 92 and char < 123 {
-            char -= 32
-            return char
-        }
-        if char > 192 and char < 219 {
-            char -= 128
-            return char
-        }
-        when char {
-            iso:'_' -> return $a4
-            iso:'~' -> return 255
-            $0a -> return $0d
-        }
-        return char
-    }
-
-    ; convert petscii byte to ascii byte
-    sub pet2ascii(ubyte char) -> ubyte {
-        if (128 + 64) < char and char < (128 + 91) {
-            char -= 128
-            return char
-        } 
-        if (96 -32) < char and char < (123 - 32) {
-            char += 32
-            return char
-        }
-        if (192 - 128) < char and char < (219 - 128) {
-            char += 128
-            return char
-        }
-        when char {
-            $a4 -> return iso:'_'
-            $ff -> return iso:'~'
-            $0d -> return $0a
-        }
-        return char
-    }
-
-    sub getdata() {
-        uword bytes_read
-        ; allow ~15s for the compile, then ~4s between chunks.
-        ; (time based: on some firmware an empty read takes 40 ms)
-        uword limit = 15 * 60
-        uword last = cbm.RDTIM16()
-
-        ; poll data loop (until server disconnects)
+    ; the server's records, up to the end record
+    sub receive() -> bool {
+        socket.timeout = 120 * 60       ; a toolchain may be silent for long
         repeat {
-            ; keep one byte spare so a full buffer can be told apart
-            uword room = recvbufsize - 1 - recvsize
-            if room == 0 {
-                txt.print("receive buffer full\n")
-                recvfull = true
+            if socket.recv_all(fd, main.io, 3) != 3
                 break
+            uword length = mkword(main.io[2], main.io[1])
+            if length > PIECE {
+                say("a record that is too long")
+                return false
             }
-            bytes_read = socket.recv(sockfd, recvbuf + recvsize, room)
-            if bytes_read == socket.SOCKET_ERROR {
-                if socket.errno != socket.EWOULDBLOCK
-                    break
-                if cbm.RDTIM16() - last >= limit
-                    break
-                sys.waitvsync()
-                continue
-            }
-            ; zero: the server closed the connection
-            if bytes_read == 0
+            if length != 0 and socket.recv_all(fd, payload, length) != length
                 break
-            recvsize += bytes_read
-            last = cbm.RDTIM16()
-            limit = 4 * 60
+            payload[length] = 0
+            when main.io[0] {
+                REC_LOG -> say(payload)
+                REC_ERROR -> {
+                    if length > 3 {
+                        error_count++
+                        if error_count == 1 {
+                            error_line = mkword(payload[1], payload[0])
+                            error_column = payload[2]
+                            void strings.ncopy(payload + 3, error_file, len(error_file))
+                            void strings.ncopy(payload + 4 + strings.length(payload + 3), error_text, len(error_text))
+                        }
+                    }
+                }
+                REC_OUTPUT -> {
+                    out_current = 255
+                    if length > 4 and out_ready and out_count < OUT_MAX {
+                        out_current = out_count
+                        out_count++
+                        void strings.ncopy(payload + 4, out_names + out_current * OUT_NAME, OUT_NAME - 1)
+                        out_start[out_current] = xstream.length(&out)
+                        out_size[out_current] = mklong(payload[3], payload[2], payload[1], payload[0])
+                        say_size("receiving ", payload + 4, out_size[out_current])
+                    } else {
+                        out_lost = true
+                        say2("no room for ", payload + 4)
+                    }
+                }
+                REC_DATA -> {
+                    if out_current != 255 and not xstream.append(&out, payload, length) {
+                        say("no room for it in extended memory")
+                        out_lost = true
+                        out_count--
+                        out_current = 255
+                    }
+                }
+                REC_END -> {
+                    if length >= 3 {
+                        status = payload[0]
+                        say(payload + 3)
+                    }
+                    return true
+                }
+            }
         }
+        if socket.errno == socket.EOK
+            say("the server closed the connection")
+        else
+            say2("receive: ", socket.strerror(socket.errno))
+        return false
     }
 
-    ; prints ascii from the server locally as petscii
-    ; *destructive* to server line which is ok.
-    sub print_ascii(str message) {
-        ubyte i
-        for i in 0 to strings.length(message) {
-            line[i] = ascii2pet(line[i])
+    ; a file that came back, from extended memory to the disk as a program
+    ; file, in place of one of its name
+    sub write_output(ubyte index) -> bool {
+        uword name = out_names + index * OUT_NAME
+        say2("writing ", name)
+        if diskio.exists(name)
+            diskio.delete(name)
+        bool ok = diskio.f_open_w(name)
+        long position = out_start[index]
+        long left = out_size[index]
+        while ok and left > 0 {
+            uword piece = PIECE
+            if left < PIECE
+                piece = lsw(left)
+            if xstream.read(&out, position, payload, piece) != piece or not diskio.f_write(payload, piece)
+                ok = false
+            position += piece
+            left -= piece
         }
-        txt.print(message)
+        diskio.f_close_w()
+        if not ok
+            say2("not written: ", diskio.status())
+        return ok
+    }
+
+    ; the cursor to the first error's line and column
+    sub goto_error() {
+        uword position = 0
+        if error_line > 1 {
+            repeat error_line - 1
+                position = uilib_store.next_line(position)
+        }
+        if error_column > 1
+            position = min(position + error_column - 1, uilib_store.line_end(position))
+        uilib_store.set_mark(uilib.EDIT_CURSOR, position)
+    }
+
+    ; Build, Test connection: connects to the server and closes again
+    sub test() {
+        main.message("connecting...")
+        if connect() {
+            void socket.close(fd)
+            main.message("the server answers")
+        } else
+            main.message("no connection: see the log (f7)")
+    }
+
+    ; the window in which the build's lines are shown as they come
+    sub live_open() {
+        live_window.theme = main.style.theme
+        live_window.color = main.style.color
+        live_title.color = main.style.color
+        live_window.width = uilib.screen_width
+        live_window.height = uilib.screen_height - 3
+        live = uilib.save_rect(0, 1, live_window.width, live_window.height)
+        uilib.window(&&live_window)
+        live_row = 0
+    }
+
+    sub live_close() {
+        if live
+            uilib.restore_rect()
+        live = false
+    }
+
+    ; a line for the log, and for the window when it is there
+    sub say(str line) {
+        main.log_line(line, uilib.NULL)
+        if not live
+            return
+        if live_row == live_window.height - 2 {
+            uilib.window(&&live_window)
+            live_row = 0
+        }
+        uilib.draw_text(1, 2 + live_row, line, live_window.width - 2, main.style.color, false)
+        live_row++
+    }
+
+    ; a line with a file's name and its size
+    sub say_size(str what, str name, long size) {
+        void strings.copy(what, main.text)
+        void strings.ncopy(name, &main.text + strings.length(main.text), 20)
+        void strings.append(main.text, ", ")
+        void strings.append(main.text, conv.str_l(size))
+        void strings.append(main.text, " bytes")
+        say(main.text)
+    }
+
+    sub say2(str first, str second) {
+        ubyte length = strings.copy(first, main.text)
+        void strings.ncopy(second, &main.text + length, len(main.text) - length)
+        say(main.text)
+    }
+
+    ; when the program ends: no socket stays open
+    sub done() {
+        if net_ready
+            socket.close_all()
     }
 }

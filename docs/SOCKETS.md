@@ -109,5 +109,5 @@ and run a program, mount a disk image with its overlays), `c64screen.py`
 - The C64U is set to NTSC (60 Hz jiffies).
 - The first run of a Python server makes macOS ask whether it may accept
   connections; until that is answered the C64's connections stall.
-- nk itself was ported to the new library and compiles, but has not yet
-  been run against `prog8nkd` on hardware.
+- nk itself was ported to the new library and has been run on hardware
+  against `prog8nkd` on another machine (not a local server).

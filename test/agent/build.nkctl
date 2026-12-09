@@ -1,0 +1,39 @@
+# make test-agent: a program typed into nk, saved through Build's
+# "Save as" and built.  tools/agenttest.sh then compares agent.prg on the
+# C64's disk with the server's.
+wait agent connected
+line %import textio
+line main {
+line sub start() {
+line txt.print("typed by nkctl\n")
+line }
+line }
+expect typed by nkctl\n
+# Build: the text has no name yet, so it asks for one
+key f5
+wait Save as
+type agent.p8
+key return
+# (answered when the build is over and waits for a key)
+expect press a key
+screen
+key return
+expect built
+info
+# the log, and back
+key f7
+screen
+key stop
+# keys with modifiers: C= and a menu's hotkey, shift to select, C=-S
+key c=-b
+expect Test connection
+key stop
+absent Test connection
+type abc
+key shift-left shift-left
+type x
+expect ax
+absent abc
+key c=-s
+expect saved
+quit

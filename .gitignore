@@ -18,3 +18,5 @@ prog8lib-*/
 __pycache__/
 # temporary files
 temp/
+# nkd work directories, when the server is run from here
+output/
