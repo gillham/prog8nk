@@ -3,14 +3,15 @@
 What nk needs to know about `uilib` (github.com/p8ug/prog8uilib), the text
 user interface library, for the combined tool: nk with menus, dialogs, a
 log of the build and an editor.  Written from the uilib side (2026-12-09).
-The library's own documentation is in its clone (see `AGENTS.md`):
-`README.md` (every widget, with examples), `AGENTS.md` (its rules and how
+The library's own documentation is in its clone: `p8lib docs uilib`
+prints its `README.md` (every widget, with examples), and `p8lib docs`
+says where the clone is.  There are also `AGENTS.md` (its rules and how
 it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `8f085b9`.  These came after it, are on
-github, and are what an IDE-type tool needs:
+`p8lib.lock` pins uilib at `c6b0220`, which has all of this.  What an
+IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
   (`write_file_text()`), "Replace name?" and "Save the changes?" prompts.
@@ -20,12 +21,13 @@ github, and are what an IDE-type tool needs:
 - `346a13b` a failed write keeps the drive's message: `file_error()`
   (for example "26, write protect on,18,00").
 - `98d08f6` the store's files and blocks renamed `uilib_...`, so that
-  uilib follows p8lib's rules again: p8lib does not update a library
-  that breaks them.
+  uilib follows p8lib's rules (p8lib does not update a library that
+  breaks them).
+- `ceec838` the OSCII font demo in the VIC-II's bank 2 when the program
+  has overlays (see "Things to watch").
+- `c6b0220` `p8lib.toml` names the README as uilib's documentation.
 
-`p8lib update` moves the lock to them.
-Check with `git -C <clone> log --oneline -5` (the clone's directory is in
-`p8lib srcdirs -target c64`).
+A later uilib comes with `p8lib update`.
 
 ## Using it
 
@@ -95,8 +97,8 @@ Open, Save, Save as, New and Quit.
   older uilib wanted `main.BUFFER_MARKS`).
 - The text goes in the memory after the program:
   `uilib.edit_init(sys.progend(), uilib.ram_top())`.  `ram_top()` is the
-  top of usable main memory ($cfe0 on the C64, $c000 with overlays, $9f00
-  on the X16).
+  top of usable main memory ($cfe0 on the C64, $c000 with overlays,
+  $a000 while BASIC's ROM is in, as with floats; $9f00 on the X16).
 
 ## Memory
 
@@ -127,15 +129,24 @@ the text are the ways out.  The X16's banked RAM is not used yet.
   which shares the REU between whoever uses it.  Not yet checked: that
   the socket library takes its REU space through `xmem` too (its
   `docs/reu-requirements.md` and `docs/overlays.md`).
+- **Overlays and the screen**: on the C64 the overlay window is
+  $c000-$cfdf.  A program that moves the screen (for a font) cannot put
+  it at $c800 then; uilib's `demo/oscii.p8` uses the VIC-II's bank 2
+  instead (font at $b000, screen at $b800) and stops the build if they
+  are in the window.  The overlays are in a second file, `<name>.non`,
+  which has to be on the disk the program is loaded from.
 - uilib's files go through the KERNAL on device `uilib.current_drive`
   (`diskio.drivenumber`).  The file picker and `edit_load()` read the disk,
   not the network.
-- Not run on real hardware yet: the editor and the drive chooser (VICE
-  only).  The rest of uilib has been run on a C64 Ultimate.
+- On a C64 Ultimate the editor has run (typing, Save as, saving to a
+  disk image); the drive chooser has only run in VICE.  A disk image
+  uploaded to the Ultimate is mounted write protected: save to one
+  mounted from USB (uilib's sessions use `/USB0/test.d64` on drive 8).
 
 ## Testing
 
 uilib's demos run in VICE with keys typed by `-keybuf`; its `AGENTS.md`,
 "Testing Prog8 source code changes", has the command line.  Give VICE
-`-keymap 1` on every launch.  The network parts need the C64 Ultimate (see
+`-keymap 1` on every launch.  A build with overlays starts from a disk
+image that has its `.non` file (uilib's `make emu-c64reu DEMO=oscii`).  The network parts need the C64 Ultimate (see
 `docs/SOCKETS.md`); the user loads builds onto it.
