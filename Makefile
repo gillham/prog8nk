@@ -15,29 +15,23 @@ else
     MD = mkdir -p
 endif
 
-#PCC=prog8c-11.3.2
-#PCC=prog8c-stable
-PCC=prog8c
-PCCARGS=-asmlist -target cx16 -out build/
+PCC=p8c
+PCCARGS=-asmlist
 
-PROGS	= build/main.prg
+PROGS	= build/nkc64.prg build/nkcx16.prg
 
-all: build net $(PROGS) release
+all: build $(PROGS)
 
 build:
 	$(MD) build
 
-net:
-	$(CP) net_emu.bin build/net.bin
+build/nkc64.prg: src/nk.p8 src/c64/nk_platform.p8
+	dirs=$$(p8lib srcdirs -target c64 -own) || exit 1; \
+	$(PCC) $(PCCARGS) -target c64 -srcdirs "$$dirs" -o $@ $<
 
-release:
-	$(CP) build/main.prg binary/nk
-
-build/main.prg: src/main.p8 src/libnet.p8 src/lib.p8 src/socket.p8 src/strncmp.p8
-	$(PCC) $(PCCARGS) $< 
-
-build/%.prg : src/%.p8
-	$(PCC) $(PCCARGS) $< 
+build/nkcx16.prg: src/nk.p8 src/cx16/nk_platform.p8
+	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
+	$(PCC) $(PCCARGS) -target cx16 -srcdirs "$$dirs" -o $@ $<
 
 clean:
 	$(CLEAN)

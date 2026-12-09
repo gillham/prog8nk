@@ -1,0 +1,7 @@
+[targets]
+c64      = ["src/c64"]
+cx16     = ["src/cx16"]
+
+[dependencies]
+socket = "p8ug/prog8socket"
+uilib = "p8ug/prog8uilib"

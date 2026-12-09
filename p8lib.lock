@@ -1,0 +1,15 @@
+{
+  "libraries": {
+    "socket": {
+      "commit": "6e8e8f3b8fecb66c2f68f9578dd2882c499a309f",
+      "git": "https://github.com/p8ug/prog8socket",
+      "requested": {}
+    },
+    "uilib": {
+      "commit": "c6b0220aa241f6f1c65cae1a895de60174f71bbd",
+      "git": "https://github.com/p8ug/prog8uilib",
+      "requested": {}
+    }
+  },
+  "version": 1
+}
