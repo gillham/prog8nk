@@ -12,6 +12,9 @@ The programs are built with p8p8, the program `p8c` in the path.  Its
 library is in `~/.local/lib/p8p8`, its documentation for writing programs
 in `~/.local/share/doc/p8p8`.
 
+This project gets its libraries with p8lib.  Run "p8lib docs" for a list of
+libraries and the location of their documentation.
+
 ## Agent skills
 
 The author of the Prog8 compiler has created agent skill files for writing

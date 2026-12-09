@@ -44,8 +44,11 @@ emu:
 	x16emu -debug -quality best -scale 1 -nvram build/nvram.bin -fsroot build/
 	@echo ""
 
-run:	$(PROGS)
-	caly run --hard build/main.prg
+run-c64: $(PROGS)
+	c64u runners run-prg-upload build/nkc64.prg
+
+run-cx16: $(PROGS)
+	caly run --hard build/nkcx16.prg
 
 #
 # end-of-file
