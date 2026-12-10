@@ -1,7 +1,8 @@
 ;
 ; nk on the Commander X16 with a Calypso: the screen at any size, in ISO
 ; (the Makefile builds it with -encoding iso, and uilib.ISO is true then;
-; without, it is PETSCII), and the text in main memory (the gap buffer).
+; without, it is PETSCII), and the text in banked RAM (uilib's page store,
+; src/cx16/uilib_editstore.p8: up to 64 KB).
 ; In ISO the texts, nk.conf and the file names are ISO too.
 ;
 ; Overlay n is RAM bank n, and the banks behind the overlays are xmem's
@@ -13,8 +14,15 @@
 ; loads net.bin to $a000) cannot be in an overlay, which is at $a000 too.
 ; Run on an X16 with a Calypso (2026-12-10).
 ;
-; The text is not in the page store as on the C64: its pages would be
-; mapped at $a000 and leave their bank chosen, where net.bin has to be.
+; The text's pages are used where they are: the page store chooses a
+; page's bank and hands out addresses at $a000.  So it (uilib_store,
+; uilib_pagemem, xpages) and what reads and writes a file through such
+; an address (uilib.edit_load, edit_save, read_file_bytes,
+; write_file_bytes) stay in main memory.  That leaves about 2 KB of main
+; memory free (1.3 KB in the build with the control agent); the page
+; store wants 1 KB of it, though it has no use for it here.  A text of
+; 16 KB typed, saved, opened, changed and saved again was the same on
+; the host (2026-12-10).
 ;
 ; src/cx16/uilib_features.p8 has a smaller buffer for the file picker,
 ; for the room in main memory.
@@ -32,14 +40,12 @@
 ; input fields, lists, the file picker, the log and its view
 %overlay 3, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.drive_choose, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files, uilib.textbuf_drop, uilib.textview_run, uilib.textview_draw, uilib.textbuf_add, uilib.textbuf_append, uilib.text_byte, uilib.textbuf_open, uilib.text_write, uilib.text_line_next, uilib.text_line_prev, uilib.textview_down, uilib.textview_end, uilib.textview_up, uilib.textbuf_line, uilib.text_has_lines, uilib.text_cache_drop, uilib.textbuf_clear, uilib.text_use; building: the protocol
 %overlay 4, build, socket
-; the stream of banked RAM for the built files, and of the text store
-; what the compiler lets out of main memory (the text itself is there).  (Not conv: the library's assembly, txt.print_uw, jumps into it.)  (Not the network: socket calls net.bin, which is at
-; the overlays' address, in bank 1, so it and socket_calypso_hw stay in
-; main memory.)
-%overlay 5, xstream, uilib_store.undo, uilib_store.copy_out, uilib.write_file_open, uilib.draw_text, uilib_store.move_gap, uilib_store.delete_nchar, uilib_store.loaded, uilib_store.set, uilib_store.inserted, uilib_store.insert_bytes, uilib_store.insert_char, uilib_store.yank, uilib_store.put, uilib_store.find_next, uilib_store.find_prev, uilib_store.line_offset, uilib_store.line_number, uilib_store.read_room, uilib_store.init, uilib_store.clear
-; drawing a window, and the editor's keys and drawing (the text itself,
-; uilib_store, stays in main memory)
-%overlay 6, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear, uilib.edit_run, uilib.edit_key, uilib.edit_show, uilib.edit_draw, uilib.edit_draw_row, uilib.edit_load, uilib.edit_save, uilib.save_rect, uilib.restore_rect, uilib.edit_init, uilib.edit_undo, uilib.statusline_command, uilib.key_command, uilib.draw_label, uilib.read_file_bytes, uilib.write_file_bytes, uilib.write_file_close
+; the stream of banked RAM for the built files, xmem's regions (its
+; copies are in xdev, in main memory), and the control agent.  (Not conv:
+; the library's assembly, txt.print_uw, jumps into it.)
+%overlay 5, xstream, uilib.write_file_open, uilib.draw_text, xmem, agent
+; drawing a window, and the editor's keys and drawing
+%overlay 6, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear, uilib.edit_run, uilib.edit_key, uilib.edit_show, uilib.edit_draw, uilib.edit_draw_row, uilib.save_rect, uilib.restore_rect, uilib.edit_init, uilib.edit_undo, uilib.statusline_command, uilib.key_command, uilib.draw_label, uilib.write_file_close
 
 nk_platform {
     %option ignore_unused
@@ -49,8 +55,9 @@ nk_platform {
     ; the character set, for the server: ISO (0), or PETSCII
     const ubyte CHARSET = if uilib.ISO 0 else 1
 
-    ; before uilib.edit_init(): nothing
+    ; before uilib.edit_init(): the name of the text's region in banked RAM
     sub text_setup() {
+        uilib_pagemem.region_name = "nk_text"
     }
 
     ; where the memory for the text ends

@@ -1,6 +1,6 @@
 ; nk's copy of uilib's switches for the Commander X16: as uilib's own (at
-; b11c919; it has to have every constant of that file), with half the
-; file picker's buffer, for the room in main memory, where the text is.
+; b11c919; it has to have every constant of that file), with a quarter of
+; the file picker's buffer, for the room in main memory, where the text is.
 %import xmem
 %import keyboard
 
@@ -50,7 +50,7 @@ uilib_features {
     ; ---- buffer sizes ----
 
     ; the file picker's names (each with a 0), and how many it shows
-    ; (nk: half of uilib's)
-    const uword FILES_BUFFER_SIZE = 1024
-    const ubyte FILES_MAX = 64
+    ; (nk: a quarter of uilib's)
+    const uword FILES_BUFFER_SIZE = 512
+    const ubyte FILES_MAX = 32
 }
