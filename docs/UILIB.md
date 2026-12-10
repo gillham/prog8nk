@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `2194cc0`, which has all of this.  What an
+`p8lib.lock` pins uilib at `d68eff0`, which has all of this.  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -230,23 +230,25 @@ reads its keys with the scanner.
 
 ## The Commander X16
 
-Found when nk first ran on an X16 (2026-12-10, uilib `2194cc0`):
+nk first ran on an X16 on 2026-12-10 (uilib `2194cc0`); what it found is
+fixed in `27c5e76` and `d68eff0`, which the lock has:
 
-- With overlays uilib keeps the screen under windows in extended memory
-  (`USE_XMEM` is `xmem.OVERLAYS`), copying from `SCREEN_RAM` and
-  `COLOR_RAM`, which are 0 on the X16: windows were saved from, and put
-  back into, the zero page and the stack, and the program went wrong in
-  odd ways after the first large window.  nk has `USE_XMEM` off there
-  (`src/cx16/uilib_features.p8`); then the 4 KB of `SAVE_SIZE` do not
-  hold a window as large as the 80 column screen, so the log's and the
-  build's windows are not put back (the editor draws anew), and the log
-  is 1 KB.
-- uilib's cx16 platform is PETSCII only (`screen_char` is
-  `txt.petscii2scr`, reverse video is the screen code's high bit, the
-  themes are PETSCII's box lines).  ISO mode needs a platform as the
-  F256's: characters as they are, reverse by exchanging the colours, a
-  theme of ASCII or of the ISO font's own lines, and the letters' case
-  in hotkeys and key commands.
+- The screen under windows is kept in main memory there (`SAVE_SIZE`,
+  4 KB), not through `SCREEN_RAM`, which is 0 on the X16.  A window as
+  large as the 80 column screen does not fit: nk's log and build window
+  are not put back, and the editor draws anew.
+- **ISO**: a program built with `p8c -encoding iso` has `uilib.ISO` true,
+  and `uilib.init()` switches the screen (uilib's README, "ISO on the
+  Commander X16").  nk follows it (`make X16_ENCODING="-encoding iso"`):
+  no `txt.lowercase()`, character set 0 to the server, the host name as
+  it is.  Run on the X16: the screen, typing, menus and dialogs work.
+  **Saving does not yet**: every write fails with `00,OK,00,00`, because
+  with `-encoding iso` the DOS's command strings are ISO's lower case
+  letters, which the X16's DOS does not know: uilib's `",s,w"` and
+  `"s0:"` (`write_file_open()`), and the compiler's diskio (`",s,?"`,
+  `'w'`, `'s'` in `f_open_w()` and `delete()`; upstream's `%encoding` is
+  per module, so its library stays PETSCII, where p8c's `-encoding` is
+  for every module).  Reading works (a name alone).  So the Makefile's
+  default is still PETSCII.
 - The agent cannot give a key its modifiers there: uilib asks the KERNAL
   (`kbdbuf_get_modifiers`) after each key.
-

@@ -26,6 +26,14 @@ PROGS	= build/nkc64.prg build/nkcx16.prg build/nkclic64.prg build/nkclicx16.prg
 # program reads from the disk it was loaded from).
 DISK	= build/nk.d81
 
+# nk on the X16: PETSCII, or ISO (uilib.ISO) with
+#   make X16_ENCODING="-encoding iso"
+# ISO shows and takes keys, but cannot save yet (2026-12-10): with
+# -encoding iso the DOS's command strings in uilib (",s,w", "s0:") and in
+# the compiler's diskio (",s,?", 's', 'w') are ISO's lower case letters,
+# which the X16's DOS does not know.  See docs/UILIB.md.
+X16_ENCODING =
+
 # REU size in KB for the emulator
 EMU_REUSIZE = 16384
 
@@ -45,7 +53,7 @@ build/nkc64.prg: src/nk.p8 $(SRCS) $(wildcard src/c64/*)
 
 build/nkcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*)
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
-	$(PCC) $(PCCARGS) -meminfo -target cx16 -srcdirs "$$dirs" -o $@ $<
+	$(PCC) $(PCCARGS) -meminfo -target cx16 $(X16_ENCODING) -srcdirs "$$dirs" -o $@ $<
 
 build/nkclic64.prg: src/nkcli.p8 src/c64/nkcli_platform.p8
 	dirs=$$(p8lib srcdirs -target c64 -own) || exit 1; \
@@ -107,7 +115,7 @@ build/nkagentc64.prg: src/nk.p8 $(SRCS) $(wildcard src/c64/*) test/agent/nk_feat
 
 build/nkagentcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) test/agent/nk_features.p8
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
-	$(PCC) $(PCCARGS) -meminfo -target cx16 -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
+	$(PCC) $(PCCARGS) -meminfo -target cx16 $(X16_ENCODING) -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
 
 test-agent: build build/nkagentc64.prg
 	tools/agenttest.sh c64
@@ -115,7 +123,7 @@ test-agent: build build/nkagentc64.prg
 # the same on a Commander X16 with a Calypso (caly): the files go to its
 # SD card
 test-agent-x16: build build/nkagentcx16.prg
-	tools/agenttest.sh x16
+	X16_CHARSET=$(if $(X16_ENCODING),CHARSET_ASCII,CHARSET_PETSCII) tools/agenttest.sh x16
 
 test-fresh: $(DISK)
 	-$(C64U) drives unmount a

@@ -1,6 +1,9 @@
 ;
-; nk on the Commander X16 with a Calypso: the screen as it is (PETSCII,
-; any size), and the text in main memory (the gap buffer).
+; nk on the Commander X16 with a Calypso: the screen at any size, in
+; PETSCII, or in ISO when built with -encoding iso (uilib.ISO is true
+; then: the Makefile's X16_ENCODING, which also says what ISO still
+; lacks), and the text in main memory (the gap buffer).  In ISO the
+; texts, nk.conf and the file names are ISO too.
 ;
 ; Overlay n is RAM bank n.  The Calypso's net.bin is loaded into the bank
 ; that is chosen when socket.init() runs, and is called at $a000 with that
@@ -12,7 +15,9 @@
 ; The text is not in the page store as on the C64: its pages would be
 ; mapped at $a000 and leave their bank chosen, where net.bin has to be.
 ;
-; src/cx16/uilib_features.p8 turns uilib's extended memory off: see there.
+; uilib keeps the screen under windows in main memory here (4 KB: not
+; enough for a window as large as an 80 column screen, which is then not
+; put back; the editor draws anew after nk's log and build window).
 ;
 %import uilib
 
@@ -37,8 +42,8 @@ nk_platform {
 
     ; the server's target for programs of this machine
     const uword TARGET = "cx16p8c"
-    ; the character set, for the server: PETSCII (ISO is to come)
-    const ubyte CHARSET = 1
+    ; the character set, for the server: ISO (0), or PETSCII
+    const ubyte CHARSET = if uilib.ISO 0 else 1
 
     ; before uilib.edit_init(): nothing
     sub text_setup() {

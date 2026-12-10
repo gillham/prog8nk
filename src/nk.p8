@@ -121,7 +121,9 @@ main {
     sub start() {
         uilib.init()
         defer uilib.done()
-        txt.lowercase()
+        ; (ISO on the Commander X16 has both cases as it is)
+        if not uilib.ISO
+            txt.lowercase()
         void uilib.textbuf_open(&&log, "nk_log", XLOG_SIZE)
         build.setup()
         nk_platform.text_setup()
@@ -213,6 +215,14 @@ main {
             name[0] = 0
             message("autostart: the main file could not be read")
         }
+    }
+
+    ; the server's host as the network wants it, in build.ascii_host
+    sub host_to_ascii() {
+        if uilib.ISO
+            void strings.copy(host, build.ascii_host)
+        else
+            socket.to_ascii(host, build.ascii_host)
     }
 
     ; the log, with its last lines
@@ -618,7 +628,7 @@ build {
             say2("socket: ", socket.strerror(socket.errno))
             return false
         }
-        socket.to_ascii(main.host, ascii_host)
+        main.host_to_ascii()
         if not socket.connect(fd, ascii_host, conv.str2uword(main.port)) {
             say2("connect: ", socket.strerror(socket.errno))
             void socket.close(fd)

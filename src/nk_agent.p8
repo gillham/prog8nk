@@ -132,7 +132,7 @@ agent {
         fd = socket.create(socket.SOCK_STREAM)
         if fd == socket.INVALID_SOCKET
             return
-        socket.to_ascii(main.host, build.ascii_host)
+        main.host_to_ascii()
         if not socket.connect(fd, build.ascii_host, conv.str2uword(main.port) + 1) {
             drop()
             main.message("agent: no connection")
