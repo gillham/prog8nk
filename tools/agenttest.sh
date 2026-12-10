@@ -46,8 +46,9 @@ x16)
     OUT=build/agent-x16
     PROGRAM=build/nkagentcx16
     TARGET=cx16p8c
-    # (CHARSET_ASCII for an nk built with -encoding iso: the Makefile says)
-    CHARSET=${X16_CHARSET:-CHARSET_PETSCII}
+    # (nk there is built for ISO; CHARSET_PETSCII for one that is not:
+    # the Makefile says which)
+    CHARSET=${X16_CHARSET:-CHARSET_ASCII}
     SCRIPTS=${SCRIPTS:-test/agent/build.nkctl}
     ;;
 *)

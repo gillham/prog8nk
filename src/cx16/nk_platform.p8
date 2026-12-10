@@ -1,9 +1,8 @@
 ;
-; nk on the Commander X16 with a Calypso: the screen at any size, in
-; PETSCII, or in ISO when built with -encoding iso (uilib.ISO is true
-; then: the Makefile's X16_ENCODING, which also says what ISO still
-; lacks), and the text in main memory (the gap buffer).  In ISO the
-; texts, nk.conf and the file names are ISO too.
+; nk on the Commander X16 with a Calypso: the screen at any size, in ISO
+; (the Makefile builds it with -encoding iso, and uilib.ISO is true then;
+; without, it is PETSCII), and the text in main memory (the gap buffer).
+; In ISO the texts, nk.conf and the file names are ISO too.
 ;
 ; Overlay n is RAM bank n.  The Calypso's net.bin is loaded into the bank
 ; that is chosen when socket.init() runs, and is called at $a000 with that
@@ -28,11 +27,11 @@
 ; input fields, lists, the file picker, the log and its view
 %overlay 4, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.drive_choose, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files, uilib.textbuf_drop, uilib.textview_run, uilib.textview_draw, uilib.textbuf_add, uilib.textbuf_append, uilib.text_byte, uilib.textbuf_open, uilib.text_write, uilib.text_line_next, uilib.text_line_prev, uilib.textview_down, uilib.textview_end, uilib.textview_up, uilib.textbuf_line, uilib.text_has_lines, uilib.text_cache_drop, uilib.textbuf_clear, uilib.text_use; building: the protocol
 %overlay 5, build
-; the stream of banked RAM for the built files, numbers as text, and the
-; text store's undo.  (Not the network: socket calls net.bin, which is at
+; the stream of banked RAM for the built files, and the text store's
+; undo.  (Not conv: the library's assembly, txt.print_uw, jumps into it.)  (Not the network: socket calls net.bin, which is at
 ; the overlays' address, in bank 1, so it and socket_calypso_hw stay in
 ; main memory.)
-%overlay 6, xstream, conv, uilib_store.undo, uilib_store.copy_out, uilib.write_file_open, uilib.draw_text
+%overlay 6, xstream, uilib_store.undo, uilib_store.copy_out, uilib.write_file_open, uilib.draw_text
 ; drawing a window, and the editor's keys and drawing (the text itself,
 ; uilib_store, stays in main memory)
 %overlay 7, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear, uilib.edit_run, uilib.edit_key, uilib.edit_show, uilib.edit_draw, uilib.edit_draw_row, uilib.edit_load, uilib.edit_save

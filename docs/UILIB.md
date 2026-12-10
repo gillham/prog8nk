@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `d68eff0`, which has all of this.  What an
+`p8lib.lock` pins uilib at `b11c919`, which has all of this.  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -231,7 +231,7 @@ reads its keys with the scanner.
 ## The Commander X16
 
 nk first ran on an X16 on 2026-12-10 (uilib `2194cc0`); what it found is
-fixed in `27c5e76` and `d68eff0`, which the lock has:
+fixed in `27c5e76`, `d68eff0` and `b11c919`, which the lock has:
 
 - The screen under windows is kept in main memory there (`SAVE_SIZE`,
   4 KB), not through `SCREEN_RAM`, which is 0 on the X16.  A window as
@@ -239,16 +239,12 @@ fixed in `27c5e76` and `d68eff0`, which the lock has:
   are not put back, and the editor draws anew.
 - **ISO**: a program built with `p8c -encoding iso` has `uilib.ISO` true,
   and `uilib.init()` switches the screen (uilib's README, "ISO on the
-  Commander X16").  nk follows it (`make X16_ENCODING="-encoding iso"`):
-  no `txt.lowercase()`, character set 0 to the server, the host name as
-  it is.  Run on the X16: the screen, typing, menus and dialogs work.
-  **Saving does not yet**: every write fails with `00,OK,00,00`, because
-  with `-encoding iso` the DOS's command strings are ISO's lower case
-  letters, which the X16's DOS does not know: uilib's `",s,w"` and
-  `"s0:"` (`write_file_open()`), and the compiler's diskio (`",s,?"`,
-  `'w'`, `'s'` in `f_open_w()` and `delete()`; upstream's `%encoding` is
-  per module, so its library stays PETSCII, where p8c's `-encoding` is
-  for every module).  Reading works (a name alone).  So the Makefile's
-  default is still PETSCII.
+  Commander X16").  nk is built so for the X16 (the Makefile's
+  `X16_ENCODING`; empty for PETSCII): no `txt.lowercase()`, character
+  set 0 to the server, the host name as it is.  Its texts, `nk.conf` and
+  file names are ISO.  `make test-agent-x16` passes so since `b11c919`,
+  which has uilib's DOS commands (`"s0:"`, `",s,w"`) in PETSCII; before,
+  every save failed with `00,OK,00,00`.  (The compiler's diskio writes
+  in an ISO program as it is.)
 - The agent cannot give a key its modifiers there: uilib asks the KERNAL
   (`kbdbuf_get_modifiers`) after each key.

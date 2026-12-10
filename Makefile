@@ -26,13 +26,10 @@ PROGS	= build/nkc64.prg build/nkcx16.prg build/nkclic64.prg build/nkclicx16.prg
 # program reads from the disk it was loaded from).
 DISK	= build/nk.d81
 
-# nk on the X16: PETSCII, or ISO (uilib.ISO) with
-#   make X16_ENCODING="-encoding iso"
-# ISO shows and takes keys, but cannot save yet (2026-12-10): with
-# -encoding iso the DOS's command strings in uilib (",s,w", "s0:") and in
-# the compiler's diskio (",s,?", 's', 'w') are ISO's lower case letters,
-# which the X16's DOS does not know.  See docs/UILIB.md.
-X16_ENCODING =
+# nk on the X16 is in ISO (uilib.ISO, with p8c's -encoding iso): its
+# texts, nk.conf and file names are ISO then.  For PETSCII:
+#   make X16_ENCODING=
+X16_ENCODING = -encoding iso
 
 # REU size in KB for the emulator
 EMU_REUSIZE = 16384
@@ -51,7 +48,14 @@ build/nkc64.prg: src/nk.p8 $(SRCS) $(wildcard src/c64/*)
 	dirs=$$(p8lib srcdirs -target c64 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -meminfo -target c64 -srcdirs "$$dirs" -o $@ $<
 
-build/nkcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*)
+# (rewritten when X16_ENCODING is another than at the last build, so that
+# the X16's programs are built again then)
+build/x16.encoding: FORCE | build
+	@echo "$(X16_ENCODING)" | cmp -s - $@ || echo "$(X16_ENCODING)" > $@
+
+FORCE:
+
+build/nkcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) build/x16.encoding
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -meminfo -target cx16 $(X16_ENCODING) -srcdirs "$$dirs" -o $@ $<
 
@@ -113,7 +117,7 @@ build/nkagentc64.prg: src/nk.p8 $(SRCS) $(wildcard src/c64/*) test/agent/nk_feat
 	dirs=$$(p8lib srcdirs -target c64 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -meminfo -target c64 -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
 
-build/nkagentcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) test/agent/nk_features.p8
+build/nkagentcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) test/agent/nk_features.p8 build/x16.encoding
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -meminfo -target cx16 $(X16_ENCODING) -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
 
