@@ -1,0 +1,16 @@
+# make test-agent, after build.nkctl in the same run (the text has its
+# name, agent.p8): keys with modifiers.  Not for the Commander X16 yet,
+# where the agent cannot give a key its modifiers.
+# keys with modifiers: C= and a menu's hotkey, shift to select, C=-S
+key c=-b
+expect Test connection
+key stop
+absent Test connection
+type abc
+key shift-left shift-left
+type x
+expect ax
+absent abc
+key c=-s
+expect saved
+quit

@@ -114,9 +114,6 @@ agent_keys {
 ; the part that may be in an overlay: the connection and the commands
 agent {
     %option ignore_unused
-    ; (here and not in the platforms' lists: a list may only name what is
-    ; in the program, and without nk_features.AGENT this block is not)
-    %overlay 11
 
     ubyte fd = 255
     ubyte[3 + agent_keys.PAYLOAD] record
@@ -252,8 +249,9 @@ agent {
                 record[3] = uilib_store.modified as ubyte
                 record[4] = build.status
                 record[5] = build.error_count
-                void strings.copy(main.name, &record + 6)
-                if send(agent_keys.REC_INFO, 3 + strings.length(main.name))
+                record[6] = uilib.key_mods
+                void strings.copy(main.name, &record + 7)
+                if send(agent_keys.REC_INFO, 4 + strings.length(main.name))
                     ack(0)
             }
             agent_keys.REC_QUIT -> drop()

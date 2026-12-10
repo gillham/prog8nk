@@ -107,10 +107,15 @@ build/nkagentc64.prg: src/nk.p8 $(SRCS) $(wildcard src/c64/*) test/agent/nk_feat
 
 build/nkagentcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) test/agent/nk_features.p8
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
-	$(PCC) $(PCCARGS) -target cx16 -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
+	$(PCC) $(PCCARGS) -meminfo -target cx16 -srcdirs "$(CURDIR)/test/agent:$$dirs" -o $@ $<
 
 test-agent: build build/nkagentc64.prg
-	tools/agenttest.sh
+	tools/agenttest.sh c64
+
+# the same on a Commander X16 with a Calypso (caly): the files go to its
+# SD card
+test-agent-x16: build build/nkagentcx16.prg
+	tools/agenttest.sh x16
 
 test-fresh: $(DISK)
 	-$(C64U) drives unmount a

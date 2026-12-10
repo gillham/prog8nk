@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `45145fc`, which has all of this.  What an
+`p8lib.lock` pins uilib at `2194cc0`, which has all of this.  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -227,3 +227,26 @@ test` in uilib runs `test/<demo>.uictl` on its C64 and C64 REU builds
 uictl too while it does not use `info`, so a piece of nk's user
 interface can be tried in VICE without the network, if the program
 reads its keys with the scanner.
+
+## The Commander X16
+
+Found when nk first ran on an X16 (2026-12-10, uilib `2194cc0`):
+
+- With overlays uilib keeps the screen under windows in extended memory
+  (`USE_XMEM` is `xmem.OVERLAYS`), copying from `SCREEN_RAM` and
+  `COLOR_RAM`, which are 0 on the X16: windows were saved from, and put
+  back into, the zero page and the stack, and the program went wrong in
+  odd ways after the first large window.  nk has `USE_XMEM` off there
+  (`src/cx16/uilib_features.p8`); then the 4 KB of `SAVE_SIZE` do not
+  hold a window as large as the 80 column screen, so the log's and the
+  build's windows are not put back (the editor draws anew), and the log
+  is 1 KB.
+- uilib's cx16 platform is PETSCII only (`screen_char` is
+  `txt.petscii2scr`, reverse video is the screen code's high bit, the
+  themes are PETSCII's box lines).  ISO mode needs a platform as the
+  F256's: characters as they are, reverse by exchanging the colours, a
+  theme of ASCII or of the ISO font's own lines, and the letters' case
+  in hotkeys and key commands.
+- The agent cannot give a key its modifiers there: uilib asks the KERNAL
+  (`kbdbuf_get_modifiers`) after each key.
+

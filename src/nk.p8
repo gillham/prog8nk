@@ -486,10 +486,14 @@ build {
     uilib.Window live_window = [uilib.NULL, &&live_title, 0, 0, uilib.NULL, 0, 1, 0, 0]
     ubyte live_row
     bool live                       ; it is on the screen
+    bool live_saved                 ; ... and what was under it is kept
 
     ; at the program's start, before xmem.require(): room for the files
     sub setup() {
         payload = main.io + 3
+        ; (uilib.init() has set up extended memory where it uses it)
+        if not uilib.XMEM
+            void xmem.init()
         out_ready = xstream.open(&out, "nk_out", OUT_SIZE)
     }
 
@@ -808,14 +812,18 @@ build {
         live_title.color = main.style.color
         live_window.width = uilib.screen_width
         live_window.height = uilib.screen_height - 3
-        live = uilib.save_rect(0, 1, live_window.width, live_window.height)
+        ; (when there is no room to keep what is under it, the editor
+        ; draws its window anew afterwards)
+        live_saved = uilib.save_rect(0, 1, live_window.width, live_window.height)
+        live = true
         uilib.window(&&live_window)
         live_row = 0
     }
 
     sub live_close() {
-        if live
+        if live_saved
             uilib.restore_rect()
+        live_saved = false
         live = false
     }
 

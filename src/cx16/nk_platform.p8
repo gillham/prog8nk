@@ -1,11 +1,18 @@
 ;
-; nk on the Commander X16: the screen as it is (PETSCII), and the text in
-; main memory (the gap buffer).
+; nk on the Commander X16 with a Calypso: the screen as it is (PETSCII,
+; any size), and the text in main memory (the gap buffer).
 ;
 ; Overlay n is RAM bank n.  The Calypso's net.bin is loaded into the bank
 ; that is chosen when socket.init() runs, and is called at $a000 with that
 ; bank chosen: net_setup() chooses bank 1 for it, so the overlays start at
-; bank 2.  (Not tried on a machine yet: see docs/SOCKETS.md.)
+; bank 2.  What calls net.bin (socket, socket_calypso_hw) cannot be in an
+; overlay, which is at $a000 itself, and neither can diskio, which loads
+; net.bin there.  Run on an X16 with a Calypso (2026-12-10).
+;
+; The text is not in the page store as on the C64: its pages would be
+; mapped at $a000 and leave their bank chosen, where net.bin has to be.
+;
+; src/cx16/uilib_features.p8 turns uilib's extended memory off: see there.
 ;
 %import uilib
 
@@ -16,6 +23,14 @@
 ; input fields, lists, the file picker, the log and its view
 %overlay 4, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.drive_choose, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files, uilib.textbuf_drop, uilib.textview_run, uilib.textview_draw, uilib.textbuf_add, uilib.textbuf_append, uilib.text_byte, uilib.textbuf_open, uilib.text_write, uilib.text_line_next, uilib.text_line_prev, uilib.textview_down, uilib.textview_end, uilib.textview_up, uilib.textbuf_line, uilib.text_has_lines, uilib.text_cache_drop, uilib.textbuf_clear, uilib.text_use; building: the protocol
 %overlay 5, build
+; the stream of banked RAM for the built files, numbers as text, and the
+; text store's undo.  (Not the network: socket calls net.bin, which is at
+; the overlays' address, in bank 1, so it and socket_calypso_hw stay in
+; main memory.)
+%overlay 6, xstream, conv, uilib_store.undo, uilib_store.copy_out, uilib.write_file_open, uilib.draw_text
+; drawing a window, and the editor's keys and drawing (the text itself,
+; uilib_store, stays in main memory)
+%overlay 7, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear, uilib.edit_run, uilib.edit_key, uilib.edit_show, uilib.edit_draw, uilib.edit_draw_row, uilib.edit_load, uilib.edit_save
 
 nk_platform {
     %option ignore_unused

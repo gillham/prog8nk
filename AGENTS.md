@@ -85,6 +85,13 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
     it, and prints nk's screen as text.  Write such a script to try a
     change of the user interface on the machine; the commands are at the
     top of `nkctl.py`.  It leaves `/USB0/nkagent.d81` mounted.
+  - `make test-agent-x16` is the same on the Commander X16 (a Calypso,
+    reached with `caly`): the program is run with `caly run --hard`, its
+    overlays and `nk.conf` go to the SD card.  A newer caly (`caly.new` here) failed
+    to download files that are there; with such a one the test does not
+    compare.  The X16
+    has no screenshot: `screen` in a script of `nkctl.py` is how to see
+    it.
   - There is no `make check` yet.  For a quick check run `p8c -check` with
     the same `-target` and `-srcdirs` as the Makefile.
 - `prog8c` (the reference compiler) can be a second opinion on code that
@@ -105,6 +112,11 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
   grow by it: a `defer` in an `if` of such a constant stays in the
   program, and a block of which nothing is left cannot be named in a
   platform's `%overlay` list or keep constants (see `src/nk_agent.p8`).
+- On the X16 an overlay is at $a000, as banked data and the Calypso's
+  `net.bin` are: code that calls `net.bin` (`socket`), loads there
+  (`diskio`) or uses mapped memory stays in main memory, whatever
+  `p8c -overlayinfo` says.  The X16's main program has to end some
+  kilobytes below $9f00: what is left is the room for the text.
 - Try to keep code portable between the C64 and the X16; ask when unsure.
 - Commit only when the user asks.
 

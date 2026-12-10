@@ -111,3 +111,22 @@ and run a program, mount a disk image with its overlays), `c64screen.py`
   connections; until that is answered the C64's connections stall.
 - nk itself was ported to the new library and has been run on hardware
   against `prog8nkd` on another machine (not a local server).
+
+## The Commander X16 (Calypso)
+
+nk runs on an X16 with a Calypso (192.168.70.81 here) since 2026-12-10,
+with the library at `7fe1dee` and the patched firmware (the library's
+`docs/calypso.md`).
+
+- `caly run --hard build/nkcx16.prg` runs a program; `caly upload FILE`
+  puts a file on the SD card (the program's `.non` file and `nk.conf` have
+  to be there).  A newer caly (kept as `caly.new` here) stopped with
+  an error of its own on `download` for every file that was there
+  (2026-12-10); `caly` is the older one, which fetches them.
+- `net.bin` is loaded at $a000 into the RAM bank chosen at `socket.init()`
+  and called there: nk chooses bank 1 (`nk_platform.net_setup()`) and has
+  its overlays from bank 2.  `socket` calls `net.bin` directly, so with
+  `socket` in an overlay the program jumped into its own overlay (a crash
+  in the monitor).  It stays in main memory.
+- Four sockets: the build's and the control agent's at once work.
+- `make test-agent-x16` types a program, saves it and builds it there.

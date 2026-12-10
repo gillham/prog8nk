@@ -1,6 +1,6 @@
-# make test-agent: a program typed into nk, saved through Build's
-# "Save as" and built.  tools/agenttest.sh then compares agent.prg on the
-# C64's disk with the server's.
+# make test-agent, make test-agent-x16: a program typed into nk, saved
+# through Build's "Save as" and built.  tools/agenttest.sh then compares
+# agent.prg on the machine's disk with the server's.
 wait agent connected
 line %import textio
 line main {
@@ -14,26 +14,16 @@ key f5
 wait Save as
 type agent.p8
 key return
+# (the Commander X16's card may have the file of an earlier run)
+when Replace: key y
 # (answered when the build is over and waits for a key)
 expect press a key
+expect writing agent.prg
 screen
 key return
-expect built
+absent not built
 info
 # the log, and back
 key f7
 screen
 key stop
-# keys with modifiers: C= and a menu's hotkey, shift to select, C=-S
-key c=-b
-expect Test connection
-key stop
-absent Test connection
-type abc
-key shift-left shift-left
-type x
-expect ax
-absent abc
-key c=-s
-expect saved
-quit
