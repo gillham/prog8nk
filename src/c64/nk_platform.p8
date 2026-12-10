@@ -82,7 +82,7 @@ nk_platform {
         cbm.SHFLAG = mods
     }
 
-    ; before socket.init(): nothing
+    ; at the program's start, for socket.init() later: nothing
     sub net_setup() {
     }
 }

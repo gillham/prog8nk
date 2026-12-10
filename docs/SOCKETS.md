@@ -115,7 +115,7 @@ and run a program, mount a disk image with its overlays), `c64screen.py`
 ## The Commander X16 (Calypso)
 
 nk runs on an X16 with a Calypso (192.168.70.81 here) since 2026-12-10,
-with the library at `7fe1dee` and the patched firmware (the library's
+with the library at `187e78d` and the patched firmware (the library's
 `docs/calypso.md`).
 
 - `caly run --hard build/nkcx16.prg` runs a program; `caly upload FILE`
@@ -123,10 +123,14 @@ with the library at `7fe1dee` and the patched firmware (the library's
   to be there).  A newer caly (kept as `caly.new` here) stopped with
   an error of its own on `download` for every file that was there
   (2026-12-10); `caly` is the older one, which fetches them.
-- `net.bin` is loaded at $a000 into the RAM bank chosen at `socket.init()`
-  and called there: nk chooses bank 1 (`nk_platform.net_setup()`) and has
-  its overlays from bank 2.  `socket` calls `net.bin` directly, so with
-  `socket` in an overlay the program jumped into its own overlay (a crash
-  in the monitor).  It stays in main memory.
+- `net.bin` is loaded at $a000 into the RAM bank
+  `socket_calypso_hw.netbank` and called there through `JSRFAR`, whatever
+  bank is chosen (library `187e78d`), so `socket` can be in an overlay
+  (nk has it with `build`); `socket_calypso_hw`, which chooses the bank
+  to load, stays in main memory.  Left at 0 the library takes the top
+  bank, which is where xmem puts kept regions, and nk uses xmem (the
+  built files): `nk_platform.net_setup()` reserves two banks of xmem's
+  ("nk_net", a region for this run) and gives the first whole bank in
+  them as `netbank`.  The overlays are in the banks from 1.
 - Four sockets: the build's and the control agent's at once work.
 - `make test-agent-x16` types a program, saves it and builds it there.

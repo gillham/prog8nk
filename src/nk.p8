@@ -505,6 +505,7 @@ build {
         if not uilib.XMEM
             void xmem.init()
         out_ready = xstream.open(&out, "nk_out", OUT_SIZE)
+        nk_platform.net_setup()
     }
 
     sub run() {
@@ -616,7 +617,6 @@ build {
             return false
         }
         if not net_ready {
-            nk_platform.net_setup()
             if not socket.init() {
                 say2("network: ", socket.strerror(socket.errno))
                 return false

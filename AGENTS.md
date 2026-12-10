@@ -110,13 +110,15 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
   test build replaces with its own file (`test/auto`, `test/agent`: each
   has every constant).  Check that the ordinary build's memory does not
   grow by it: a `defer` in an `if` of such a constant stays in the
-  program, and a block of which nothing is left cannot be named in a
-  platform's `%overlay` list or keep constants (see `src/nk_agent.p8`).
+  program.
 - On the X16 an overlay is at $a000, as banked data and the Calypso's
-  `net.bin` are: code that calls `net.bin` (`socket`), loads there
-  (`diskio`) or uses mapped memory stays in main memory, whatever
-  `p8c -overlayinfo` says.  The X16's main program has to end some
-  kilobytes below $9f00: what is left is the room for the text.
+  `net.bin` are: code that chooses a RAM bank itself
+  (`socket_calypso_hw`), loads to $a000 (`diskio`) or uses mapped memory
+  stays in main memory, whatever `p8c -overlayinfo` says.  `socket` can
+  be in an overlay.  The banks behind the overlays are xmem's: ask it
+  for memory there (`nk_platform.net_setup()` does for `net.bin`).  The
+  X16's main program has to end some kilobytes below $9f00: what is left
+  is the room for the text.
 - Try to keep code portable between the C64 and the X16; ask when unsure.
 - Commit only when the user asks.
 

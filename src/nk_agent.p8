@@ -29,20 +29,6 @@ agent_keys {
 
     const ubyte MAX = 64
     const ubyte PAUSE = 6           ; jiffies between two looks at the connection
-    ; (the agent's constants are here too: in a program without the agent
-    ; nothing of the block agent is left, and p8c's output still names a
-    ; block for its constants, which the assembler then misses)
-    const ubyte VERSION = 2
-    ; record types (ASCII letters, whatever the program's encoding)
-    const ubyte REC_HELLO = $48     ; H
-    const ubyte REC_KEYS = $4b      ; K
-    const ubyte REC_SCREEN = $53    ; S
-    const ubyte REC_INFO = $49      ; I
-    const ubyte REC_QUIT = $51      ; Q
-    const ubyte REC_ACK = $41       ; A
-    const ubyte PAYLOAD = 100       ; a row of the screen and its number fit
-    const uword WAIT = 5 * 60       ; jiffies for the rest of a record
-
     ubyte[MAX] queue
     ubyte count
     ubyte next
@@ -115,8 +101,19 @@ agent_keys {
 agent {
     %option ignore_unused
 
+    const ubyte VERSION = 2
+    ; record types (ASCII letters, whatever the program's encoding)
+    const ubyte REC_HELLO = $48     ; H
+    const ubyte REC_KEYS = $4b      ; K
+    const ubyte REC_SCREEN = $53    ; S
+    const ubyte REC_INFO = $49      ; I
+    const ubyte REC_QUIT = $51      ; Q
+    const ubyte REC_ACK = $41       ; A
+    const ubyte PAYLOAD = 100       ; a row of the screen and its number fit
+    const uword WAIT = 5 * 60       ; jiffies for the rest of a record
+
     ubyte fd = 255
-    ubyte[3 + agent_keys.PAYLOAD] record
+    ubyte[3 + PAYLOAD] record
 
     ; after nk.conf was read: connects to the control program, on the
     ; server's host, at the port after the server's
@@ -138,11 +135,11 @@ agent {
             main.message("agent: no connection")
             return
         }
-        record[3] = agent_keys.VERSION
+        record[3] = VERSION
         record[4] = nk_platform.CHARSET
         record[5] = uilib.screen_width
         record[6] = uilib.screen_height
-        if send(agent_keys.REC_HELLO, 4) {
+        if send(REC_HELLO, 4) {
             agent_keys.install()
             agent_keys.active = true
             main.message("agent connected")
@@ -178,13 +175,13 @@ agent {
 
     sub ack(ubyte result) {
         record[3] = result
-        void send(agent_keys.REC_ACK, 1)
+        void send(REC_ACK, 1)
     }
 
     ; bytes of a record that has begun to come
     sub rest(uword buffer, uword size) -> bool {
         uword saved = socket.timeout
-        socket.timeout = agent_keys.WAIT
+        socket.timeout = WAIT
         bool whole = socket.recv_all(fd, buffer, size) == size
         socket.timeout = saved
         return whole
@@ -213,7 +210,7 @@ agent {
             return
         }
         ubyte length = record[1]
-        if record[2] != 0 or length > agent_keys.PAYLOAD {
+        if record[2] != 0 or length > PAYLOAD {
             drop()
             return
         }
@@ -222,7 +219,7 @@ agent {
             return
         }
         when record[0] {
-            agent_keys.REC_KEYS -> {
+            REC_KEYS -> {
                 ; the modifiers, then the keys
                 if length == 0 {
                     ack(0)
@@ -235,26 +232,26 @@ agent {
                 agent_keys.count = length
                 agent_keys.ack_due = true
             }
-            agent_keys.REC_SCREEN -> {
+            REC_SCREEN -> {
                 ubyte row
                 for row in 0 to uilib.screen_height - 1 {
                     record[3] = row
                     nk_platform.screen_row(row, &record + 4)
-                    if not send(agent_keys.REC_SCREEN, uilib.screen_width + 1)
+                    if not send(REC_SCREEN, uilib.screen_width + 1)
                         return
                 }
                 ack(0)
             }
-            agent_keys.REC_INFO -> {
+            REC_INFO -> {
                 record[3] = uilib_store.modified as ubyte
                 record[4] = build.status
                 record[5] = build.error_count
                 record[6] = uilib.key_mods
                 void strings.copy(main.name, &record + 7)
-                if send(agent_keys.REC_INFO, 4 + strings.length(main.name))
+                if send(REC_INFO, 4 + strings.length(main.name))
                     ack(0)
             }
-            agent_keys.REC_QUIT -> drop()
+            REC_QUIT -> drop()
             else -> ack(1)
         }
     }
