@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `b11c919`, which has all of this.  What an
+`p8lib.lock` pins uilib at `65a8f2b`, which has all of this.  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -154,7 +154,7 @@ below the font at $b000, which leaves four pages for the text's cache;
 ten overlays (`src/c64/nk_platform.p8` has the list and says what is in
 each), 34 KB in `nkc64.non`.  X16: six overlays (RAM banks 1 to 6, 8 KB
 each; `src/cx16/nk_platform.p8`), the page store with its pages in banked
-RAM, used where they are (up to 64 KB of text; about 2 KB of main memory
+RAM, used where they are (up to 64 KB of text; about 4 KB of main memory
 are left).  The page store and what reads or writes a file through a
 page's address stay in main memory there.  Without overlays neither fits.
 Besides uilib's widgets, the overlays have the socket library (its two
@@ -234,12 +234,23 @@ reads its keys with the scanner.
 ## The Commander X16
 
 nk first ran on an X16 on 2026-12-10 (uilib `2194cc0`); what it found is
-fixed in `27c5e76`, `d68eff0` and `b11c919`, which the lock has:
+fixed in `27c5e76`, `d68eff0`, `b11c919` and `65a8f2b`, which the lock
+has:
 
-- The screen under windows is kept in main memory there (`SAVE_SIZE`,
-  4 KB), not through `SCREEN_RAM`, which is 0 on the X16.  A window as
-  large as the 80 column screen does not fit: nk's log and build window
-  are not put back, and the editor draws anew.
+- The screen under windows is kept in banked RAM there (`65a8f2b`:
+  `uilib.SAVE_COPY`, 16 KB of xmem's, a row at a time through a small
+  buffer), so a window as large as the 80 by 60 screen (nk's log) is put
+  back.  Before, it was a buffer of 4 KB in main memory.
+- The page store's page 0 is at `xpages.aligned()` (`65a8f2b`): no page
+  lies across two banks, wherever xmem puts the region.
+- **Box lines in ISO**: the ISO font has none, and uilib's ISO themes
+  are of `+`, `-` and `|`.  nk draws its own into the font in the video
+  memory (`nk_platform.screen_start()`: the codes $80 to $8a, which ISO
+  leaves empty; 8 bytes a character at the layer's tile base, $1f000)
+  and makes them its theme.  The control agent's screen has `+`, `-` and
+  `|` for them.  Not copied from the ROM's PETSCII font: its place there
+  is not a fixed one, and the lines are easily made.  Seen in the
+  emulator and run on the X16 (2026-12-10).
 - **ISO**: a program built with `p8c -encoding iso` has `uilib.ISO` true,
   and `uilib.init()` switches the screen (uilib's README, "ISO on the
   Commander X16").  nk is built so for the X16 (the Makefile's

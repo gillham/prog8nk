@@ -4,6 +4,7 @@
 ; without, it is PETSCII), and the text in banked RAM (uilib's page store,
 ; src/cx16/uilib_editstore.p8: up to 64 KB).
 ; In ISO the texts, nk.conf and the file names are ISO too.
+; The ISO font gets box lines of nk's own (screen_start()).
 ;
 ; Overlay n is RAM bank n, and the banks behind the overlays are xmem's
 ; (the built files, nk_out).  The Calypso's net.bin is loaded into the
@@ -18,8 +19,8 @@
 ; page's bank and hands out addresses at $a000.  So it (uilib_store,
 ; uilib_pagemem, xpages) and what reads and writes a file through such
 ; an address (uilib.edit_load, edit_save, read_file_bytes,
-; write_file_bytes) stay in main memory.  That leaves about 2 KB of main
-; memory free (1.3 KB in the build with the control agent); the page
+; write_file_bytes) stay in main memory.  That leaves about 4 KB of main
+; memory free (3.3 KB in the build with the control agent); the page
 ; store wants 1 KB of it, though it has no use for it here.  A text of
 ; 16 KB typed, saved, opened, changed and saved again was the same on
 ; the host (2026-12-10).
@@ -27,9 +28,8 @@
 ; src/cx16/uilib_features.p8 has a smaller buffer for the file picker,
 ; for the room in main memory.
 ;
-; uilib keeps the screen under windows in main memory here (4 KB: not
-; enough for a window as large as an 80 column screen, which is then not
-; put back; the editor draws anew after nk's log and build window).
+; uilib keeps the screen under windows in banked RAM here (uilib
+; 65a8f2b), so nk's log, as large as the screen, is put back too.
 ;
 %import uilib
 
@@ -65,7 +65,63 @@ nk_platform {
         return uilib.ram_top()
     }
 
+    ; The ISO font has no lines for boxes, and the codes $80-$9f no
+    ; characters at all: screen_start() draws box lines into the first of
+    ; them, in the font that the video chip shows, and makes them uilib's
+    ; theme.  A character is 8 bytes, a byte a row; the lines are two
+    ; dots wide, in the middle, as PETSCII's are.
+    const ubyte BOX = $80
+    const ubyte UP = 1
+    const ubyte DOWN = 2
+    const ubyte LEFT = 4
+    const ubyte RIGHT = 8
+    ; which ways the line of each character goes: the corners (upper
+    ; left, upper right, lower left, lower right), the two lines, the
+    ; tees (facing down, up, right, left) and the cross
+    ubyte[] box_ways = [DOWN | RIGHT, DOWN | LEFT, UP | RIGHT, UP | LEFT, LEFT | RIGHT, UP | DOWN,
+                        LEFT | RIGHT | DOWN, LEFT | RIGHT | UP, UP | DOWN | RIGHT, UP | DOWN | LEFT,
+                        UP | DOWN | LEFT | RIGHT]
+    ; what the control agent says for them
+    ubyte[] box_plain = ['+', '+', '+', '+', '-', '|', '+', '+', '+', '+', '+']
+    uilib.Theme theme = [BOX, BOX + 1, BOX + 2, BOX + 3, BOX + 4, BOX + 4, BOX + 5, BOX + 5,
+                         BOX + 6, BOX + 7, BOX + 8, BOX + 9, BOX + 10]
+
     sub screen_start() {
+        if not uilib.ISO
+            return
+        ; the font's place in the video memory: the layer's tile base has
+        ; the address's bits 16 to 11
+        ubyte base = cx16.VERA_L1_TILEBASE
+        ubyte bank = base >> 7
+        uword at = mkword((base & $7c) << 1, 0) + (BOX as uword) * 8
+        ubyte n, row
+        for n in 0 to len(box_ways) - 1 {
+            ubyte ways = box_ways[n]
+            for row in 0 to 7 {
+                ubyte dots = 0
+                when row {
+                    3, 4 -> {
+                        if ways & LEFT != 0
+                            dots = $f8
+                        if ways & RIGHT != 0
+                            dots |= $1f
+                        if ways & (UP | DOWN) != 0
+                            dots |= $18
+                    }
+                    0, 1, 2 -> {
+                        if ways & UP != 0
+                            dots = $18
+                    }
+                    else -> {
+                        if ways & DOWN != 0
+                            dots = $18
+                    }
+                }
+                cx16.vpoke(bank, at, dots)
+                at++
+            }
+        }
+        main.style.theme = &&theme
     }
 
     ; before socket.init(), and after xmem.init(): a bank of xmem's for
@@ -83,8 +139,13 @@ nk_platform {
     ; a row of the screen, as screen codes (for the control agent)
     sub screen_row(ubyte row, uword dest) {
         ubyte col
-        for col in 0 to uilib.screen_width - 1
-            dest[col] = txt.getchr(col, row)
+        for col in 0 to uilib.screen_width - 1 {
+            ubyte char = txt.getchr(col, row)
+            ; (the box lines of screen_start(): as characters of the text)
+            if uilib.ISO and char >= BOX and char < BOX + len(box_plain)
+                char = box_plain[char - BOX]
+            dest[col] = char
+        }
     }
 
     ; the modifier keys of the control agent's keys: not on this machine

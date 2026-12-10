@@ -1,6 +1,6 @@
 ; nk's copy of uilib's switches for the Commander X16: as uilib's own (at
-; b11c919; it has to have every constant of that file), with a quarter of
-; the file picker's buffer, for the room in main memory, where the text is.
+; 65a8f2b; it has to have every constant of that file), with half the
+; file picker's buffer, for the room in main memory, where the text is.
 %import xmem
 %import keyboard
 
@@ -10,8 +10,8 @@ uilib_features {
     ; ---- extended memory ----
 
     ; Keep the screen under menus, dialogs and lists in extended memory
-    ; (the REU on the C64 and the C128, through the compiler's xmem and
-    ; xrects) instead of the SAVE_SIZE buffer in main memory, and the text
+    ; (the REU on the C64 and the C128, the banked RAM of the X16, the
+    ; MEGA65's, through the compiler's xmem) instead of the SAVE_SIZE buffer in main memory, and the text
     ; buffers opened with textbuf_open().  The default is on when the
     ; program has overlays in extended memory (xmem.OVERLAYS): it needs the
     ; REU then anyway, and has xmem's code already.  Set it to true to use
@@ -50,7 +50,7 @@ uilib_features {
     ; ---- buffer sizes ----
 
     ; the file picker's names (each with a 0), and how many it shows
-    ; (nk: a quarter of uilib's)
-    const uword FILES_BUFFER_SIZE = 512
-    const ubyte FILES_MAX = 32
+    ; (nk: half of uilib's)
+    const uword FILES_BUFFER_SIZE = 1024
+    const ubyte FILES_MAX = 64
 }
