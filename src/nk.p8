@@ -8,9 +8,11 @@
 ; back to the disk.  The protocol is version 2: PROTOCOL.md of the server's
 ; repository (prog8nkd).
 ;
-; F1 opens the menus (or C= and a menu's hotkey: C=-F, C=-B, C=-P), F3
-; saves, F5 builds, F7 shows the log; C=-O opens a file, C=-S saves, C=-Z
-; undoes, C=-Q or STOP quits.
+; F1 opens the menus (or C= and a menu's hotkey: C=-E, C=-B, C=-P), F3
+; saves, F5 builds, F6 goes to the next error of the build, F7 shows the
+; log; C=-O opens a file, C=-S saves, C=-Z undoes, C=-F finds, C=-G finds
+; the next, C=-L goes to a line, C=-Q or STOP quits.  (On the X16 C= is
+; Alt.)  The cursor's line and column are on the right of the menu bar.
 ;
 ; On the C64 the program has overlays and needs an REU (the list of
 ; overlays, the font and the text's page store are in
@@ -46,6 +48,10 @@ main {
     const ubyte CMD_ABOUT = 11
     const ubyte CMD_MENU = 12
     const ubyte CMD_UNDO = 13
+    const ubyte CMD_FIND = 14
+    const ubyte CMD_FIND_NEXT = 15
+    const ubyte CMD_GOTO = 16
+    const ubyte CMD_NEXT_ERROR = 17
 
     uilib.MenuItem[8] file_items = [
         ["&New", CMD_NEW, 0],
@@ -57,8 +63,16 @@ main {
         ["A&bout", CMD_ABOUT, 0],
         ["&Quit", CMD_QUIT, 0]
     ]
-    uilib.MenuItem[4] build_items = [
+    uilib.MenuItem[5] edit_items = [
+        ["&Undo", CMD_UNDO, 0],
+        [uilib.NULL, 0, 0],
+        ["&Find...", CMD_FIND, 0],
+        ["Find &next", CMD_FIND_NEXT, 0],
+        ["&Go to line...", CMD_GOTO, 0]
+    ]
+    uilib.MenuItem[5] build_items = [
         ["&Build", CMD_BUILD, 0],
+        ["Next &error  f6", CMD_NEXT_ERROR, 0],
         ["&Log", CMD_LOG, 0],
         [uilib.NULL, 0, 0],
         ["&Test connection", CMD_CONNECT, 0]
@@ -66,8 +80,9 @@ main {
     uilib.MenuItem[1] options_items = [
         ["&Settings...", CMD_SETTINGS, 0]
     ]
-    uilib.Menu[3] menus = [
+    uilib.Menu[4] menus = [
         ["&File", &&file_items[0], len(file_items), 0],
+        ["&Edit", &&edit_items[0], len(edit_items), 0],
         ["&Build", &&build_items[0], len(build_items), 0],
         ["O&ptions", &&options_items[0], len(options_items), 0]
     ]
@@ -84,12 +99,16 @@ main {
     ]
     uilib.StatusLine status_line = [&&status_items[0], len(status_items), 0, &&style]
 
-    ; C64 OS's keys; the menus' hotkeys (F, B, P) are not among them
-    uilib.KeyCommand[4] key_commands = [
+    ; C64 OS's keys.  They come before the menus' hotkeys (E, B, P; the
+    ; File menu's F is Find's: F1 opens that menu)
+    uilib.KeyCommand[7] key_commands = [
         ['o', uilib.MENU_MODS, CMD_OPEN],
         ['s', uilib.MENU_MODS, CMD_SAVE],
         ['q', uilib.MENU_MODS, CMD_QUIT],
-        ['z', uilib.MENU_MODS, CMD_UNDO]
+        ['z', uilib.MENU_MODS, CMD_UNDO],
+        ['f', uilib.MENU_MODS, CMD_FIND],
+        ['g', uilib.MENU_MODS, CMD_FIND_NEXT],
+        ['l', uilib.MENU_MODS, CMD_GOTO]
     ]
 
     ; the text's file name; empty for a new text
@@ -150,6 +169,7 @@ main {
         uilib.menubar_draw(&&bar)
         uilib.statusline_draw(&&status_line)
         uilib.menu_set_shortcuts(&&key_commands[0], len(key_commands))
+        uilib.edit_on_move = &search.show_position
 
         config.defaults()
         if config.load()
@@ -168,6 +188,10 @@ main {
                 command = uilib.key_command(&&key_commands[0], len(key_commands), key)
             if key == uilib.KEY_ESCAPE
                 command = CMD_QUIT
+            ; (shift and F5 on the C64: not a key command, which would
+            ; want to know of the shift)
+            if key == uilib.KEY_F6
+                command = CMD_NEXT_ERROR
             if command == 0 {
                 ; C= and a menu's hotkey
                 ubyte index = uilib.menubar_find(&&bar, key)
@@ -186,6 +210,10 @@ main {
                     if not uilib.edit_undo()
                         message("nothing to undo")
                 }
+                CMD_FIND -> search.find_ask()
+                CMD_FIND_NEXT -> search.find()
+                CMD_GOTO -> search.go_to()
+                CMD_NEXT_ERROR -> search.next_error()
                 CMD_BUILD -> build.run()
                 CMD_CONNECT -> build.test()
                 CMD_LOG -> show_log()
@@ -484,12 +512,19 @@ build {
     long[OUT_MAX] out_start
     long[OUT_MAX] out_size
 
-    ; the first error with a place
-    ubyte error_count
-    uword error_line
-    ubyte error_column
-    str error_file = "?" * 16
-    str error_text = "?" * 50
+    ; the errors with a place: the first ERROR_MAX of a build are kept in
+    ; extended memory, ERROR_SIZE bytes each, and one of them is here, in
+    ; `error`: the line (2 bytes), the column, the file's name and the
+    ; message, each with its 0
+    const ubyte ERROR_MAX = 16
+    const ubyte ERROR_FILE = 3
+    const ubyte ERROR_TEXT = ERROR_FILE + 17
+    const ubyte ERROR_SIZE = ERROR_TEXT + 51
+    uword error = memory("nk_error", ERROR_SIZE, 1)
+    long error_region               ; 0: none, and only the first is kept
+    ubyte error_count               ; how many came
+    ubyte error_kept
+    ubyte error_shown               ; the one that next_error() showed last
 
     ; the window with the build's lines
     uilib.Title live_title = ["Build", uilib.SPACE, uilib.Justify::center, uilib.Alignment::topline, 0]
@@ -505,6 +540,7 @@ build {
         if not uilib.XMEM
             void xmem.init()
         out_ready = xstream.open(&out, "nk_out", OUT_SIZE)
+        error_region = xmem.reserve("nk_errors", ERROR_MAX as uword * ERROR_SIZE)
         nk_platform.net_setup()
     }
 
@@ -517,6 +553,7 @@ build {
         }
         live_open()
         error_count = 0
+        error_kept = 0
         out_count = 0
         out_current = 255
         out_lost = false
@@ -541,16 +578,10 @@ build {
         }
         live_close()
 
-        if error_count != 0 {
+        if error_kept != 0 {
             ; the first error: on the message row, and the cursor there
-            void strings.copy(error_file, main.text)
-            void strings.append(main.text, " ")
-            void strings.append(main.text, conv.str_uw(error_line))
-            void strings.append(main.text, ": ")
-            void strings.append(main.text, error_text)
-            main.message(main.text)
-            if strings.compare(error_file, main.name) == 0
-                goto_error()
+            error_shown = 255
+            search.next_error()
         } else if status == STATUS_OK and not out_lost
             main.message("built")
         else
@@ -722,11 +753,15 @@ build {
                 REC_ERROR -> {
                     if length > 3 {
                         error_count++
-                        if error_count == 1 {
-                            error_line = mkword(payload[1], payload[0])
-                            error_column = payload[2]
-                            void strings.ncopy(payload + 3, error_file, len(error_file))
-                            void strings.ncopy(payload + 4 + strings.length(payload + 3), error_text, len(error_text))
+                        if error_kept < ERROR_MAX and (error_region != 0 or error_kept == 0) {
+                            error[0] = payload[0]
+                            error[1] = payload[1]
+                            error[2] = payload[2]
+                            void strings.ncopy(payload + 3, error + ERROR_FILE, ERROR_TEXT - ERROR_FILE - 1)
+                            void strings.ncopy(payload + 4 + strings.length(payload + 3), error + ERROR_TEXT, ERROR_SIZE - ERROR_TEXT - 1)
+                            if error_region != 0
+                                xmem.stash(error, error_region + error_kept as uword * ERROR_SIZE, ERROR_SIZE)
+                            error_kept++
                         }
                     }
                 }
@@ -791,18 +826,6 @@ build {
         if not ok
             say2("not written: ", diskio.status())
         return ok
-    }
-
-    ; the cursor to the first error's line and column
-    sub goto_error() {
-        uword position = 0
-        if error_line > 1 {
-            repeat error_line - 1
-                position = uilib_store.next_line(position)
-        }
-        if error_column > 1
-            position = min(position + error_column - 1, uilib_store.line_end(position))
-        uilib_store.set_mark(uilib.EDIT_CURSOR, position)
     }
 
     ; Build, Test connection: connects to the server and closes again
@@ -870,5 +893,91 @@ build {
     sub done() {
         if net_ready
             socket.close_all()
+    }
+}
+
+; Find, Go to line, the build's errors one after the other, and the
+; cursor's position on the menu bar
+search {
+    str find_text = "\x00" + "?" * (uilib.EDIT_FIND_MAX - 1)
+    str line_text = "?" * 5
+    uilib.InputField ask_field = [&&find_text, len(find_text) + 1, 0, 0, 0, 0]
+
+    ; (uilib.edit_on_move: the cursor moved, or the editor starts again)
+    ; the cursor's line and column, "12:5", on the right of the menu bar
+    const ubyte POSITION_WIDTH = 10
+    str position = "?" * 12
+    sub show_position() {
+        uilib.edit_moved = false
+        void strings.copy(conv.str_uw(uilib.edit_line()), position)
+        void strings.append(position, ":")
+        void strings.append(position, conv.str_uw(uilib.edit_col()))
+        uilib.draw_text(uilib.screen_width - POSITION_WIDTH, 0, position, POSITION_WIDTH, main.style.color, true)
+    }
+
+    ; asks for a text on the message row: false for STOP
+    sub ask(str prompt, ^^ubyte text, ubyte size) -> bool {
+        main.message(prompt)
+        ask_field.text = text
+        ask_field.size = size
+        ask_field.col = strings.length(prompt)
+        ask_field.row = uilib.screen_height - 2
+        ask_field.width = uilib.screen_width - ask_field.col
+        ask_field.color = uilib.text_color
+        bool ok = uilib.input_run(&&ask_field)
+        main.message("")
+        return ok
+    }
+
+    ; finds find_text after the cursor, small and capital letters the same
+    sub find() {
+        if find_text[0] == 0
+            find_ask()
+        else if not uilib.edit_find(find_text, true, true)
+            main.message("not found")
+    }
+
+    sub find_ask() {
+        if ask("find: ", &&find_text, len(find_text) + 1) and find_text[0] != 0
+            find()
+    }
+
+    sub go_to() {
+        line_text[0] = 0
+        if ask("line: ", &&line_text, len(line_text) + 1) and line_text[0] != 0
+            void uilib.edit_goto(conv.str2uword(line_text), 1)
+    }
+
+    ; the next error of the last build (after the last one, the first
+    ; again): on the message row, as "2/5 name 12: text", and the cursor
+    ; there when it is in this text
+    sub next_error() {
+        if build.error_kept == 0 {
+            main.message("no errors")
+            return
+        }
+        build.error_shown++
+        if build.error_shown >= build.error_kept
+            build.error_shown = 0
+        if build.error_region != 0
+            xmem.fetch(build.error, build.error_region + build.error_shown as uword * build.ERROR_SIZE, build.ERROR_SIZE)
+        uword file = build.error + build.ERROR_FILE
+        uword line = mkword(build.error[1], build.error[0])
+        void strings.copy(conv.str_ub(build.error_shown + 1), main.text)
+        void strings.append(main.text, "/")
+        void strings.append(main.text, conv.str_ub(build.error_count))
+        void strings.append(main.text, " ")
+        bool here = strings.compare(file, main.name) == 0
+        if not here {
+            void strings.append(main.text, file)
+            void strings.append(main.text, " ")
+        }
+        void strings.append(main.text, conv.str_uw(line))
+        void strings.append(main.text, ": ")
+        ubyte length = strings.length(main.text)
+        void strings.ncopy(build.error + build.ERROR_TEXT, &main.text + length, len(main.text) - length)
+        main.message(main.text)
+        if here
+            void uilib.edit_goto(line, build.error[2])
     }
 }

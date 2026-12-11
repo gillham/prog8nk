@@ -85,6 +85,10 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
     it, and prints nk's screen as text.  Write such a script to try a
     change of the user interface on the machine; the commands are at the
     top of `nkctl.py`.  It leaves `/USB0/nkagent.d81` mounted.
+    `SCRIPTS=test/agent/search.nkctl tools/agenttest.sh c64` (or `x16`)
+    runs another script in place of those: that one checks Find, Go to
+    line, the cursor's position and the build's errors (its build fails
+    on purpose, so the comparison at the end says no).
   - `make test-agent-x16` is the same on the Commander X16 (a Calypso,
     reached with `caly`): the program is run with `caly run --hard`, its
     overlays and `nk.conf` go to the SD card.  A newer caly (`caly.new` here) failed

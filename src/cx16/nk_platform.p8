@@ -19,8 +19,8 @@
 ; page's bank and hands out addresses at $a000.  So it (uilib_store,
 ; uilib_pagemem, xpages) and what reads and writes a file through such
 ; an address (uilib.edit_load, edit_save, read_file_bytes,
-; write_file_bytes) stay in main memory.  That leaves about 4 KB of main
-; memory free (3.3 KB in the build with the control agent); the page
+; write_file_bytes) stay in main memory.  That leaves about 2.3 KB of main
+; memory free (1.5 KB in the build with the control agent); the page
 ; store wants 1 KB of it, though it has no use for it here.  A text of
 ; 16 KB typed, saved, opened, changed and saved again was the same on
 ; the host (2026-12-10).
@@ -34,16 +34,18 @@
 %import uilib
 
 ; nk's own commands, menus and the status line
-%overlay 1, files, config, uilib.menu_run, uilib.menu_draw_item, uilib.menubar_run, uilib.shortcut_text, uilib.menubar_title, uilib.menubar_draw, uilib.menu_width, uilib.menu_next, uilib.menubar_find, uilib.menu_item_selectable, uilib.menu_set_shortcuts, uilib.menu_popup, uilib.statusline_draw
+%overlay 1, nk_platform, files, config, uilib.menu_run, uilib.menu_draw_item, uilib.menubar_run, uilib.shortcut_text, uilib.menubar_title, uilib.menubar_draw, uilib.menu_width, uilib.menu_next, uilib.menubar_find, uilib.menu_item_selectable, uilib.menu_set_shortcuts, uilib.menu_popup, uilib.statusline_draw
 ; dialogs and message boxes
 %overlay 2, uilib.dialog_run, uilib.control_draw, uilib.dialog_next, uilib.control_focus, uilib.control_field, uilib.control_list, uilib.radio_count, uilib.control_focusable, uilib.control_key, uilib.dialog_hotkey, uilib.dialog_undo, uilib.dialog_default, uilib.msg_box, uilib.ask_save_changes, uilib.ask_replace, uilib.button_width
 ; input fields, lists, the file picker, the log and its view
 %overlay 3, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.drive_choose, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files, uilib.textbuf_drop, uilib.textview_run, uilib.textview_draw, uilib.textbuf_add, uilib.textbuf_append, uilib.text_byte, uilib.textbuf_open, uilib.text_write, uilib.text_line_next, uilib.text_line_prev, uilib.textview_down, uilib.textview_end, uilib.textview_up, uilib.textbuf_line, uilib.text_has_lines, uilib.text_cache_drop, uilib.textbuf_clear, uilib.text_use; building: the protocol
 %overlay 4, build, socket
 ; the stream of banked RAM for the built files, xmem's regions (its
-; copies are in xdev, in main memory), and the control agent.  (Not conv:
+; copies are in xdev, in main memory), the control agent, and Find, Go
+; to line and the build's errors (search; the store's part of them is in
+; main memory).  (Not conv:
 ; the library's assembly, txt.print_uw, jumps into it.)
-%overlay 5, xstream, uilib.write_file_open, uilib.draw_text, xmem, agent
+%overlay 5, xstream, uilib.write_file_open, uilib.draw_text, xmem, agent, search, uilib.edit_find, uilib.edit_find_forward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines
 ; drawing a window, and the editor's keys and drawing
 %overlay 6, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear, uilib.edit_run, uilib.edit_key, uilib.edit_show, uilib.edit_draw, uilib.edit_draw_row, uilib.save_rect, uilib.restore_rect, uilib.edit_init, uilib.edit_undo, uilib.statusline_command, uilib.key_command, uilib.draw_label, uilib.write_file_close
 

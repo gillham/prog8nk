@@ -10,7 +10,12 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `65a8f2b`, which has all of this.  What an
+`p8lib.lock` pins uilib at `8966da3`, which has all of this, and the
+editor's position (`edit_line()`, `edit_col()`, `edit_on_move`),
+`edit_goto()` and `edit_find()` (uilib's README, "The cursor's
+position, go to, find"), which nk's block `search` uses: the position
+on the menu bar, Find (C=-F), Find next (C=-G), Go to line (C=-L) and the
+build's errors one after the other (F6).  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
 - `6fa632c` Save as (`file_save()`), writing a text buffer to a file
@@ -149,12 +154,12 @@ the text are the ways out.  The X16's banked RAM is not used yet.
 
 ### nk's own numbers (2026-12-09)
 
-`make` prints them (`-meminfo`).  C64: the main program ends at $9dff,
+`make` prints them (`-meminfo`).  C64: the main program ends at $a4ff,
 below the font at $b000, which leaves four pages for the text's cache;
-ten overlays (`src/c64/nk_platform.p8` has the list and says what is in
+eleven overlays (`src/c64/nk_platform.p8` has the list and says what is in
 each), 34 KB in `nkc64.non`.  X16: six overlays (RAM banks 1 to 6, 8 KB
 each; `src/cx16/nk_platform.p8`), the page store with its pages in banked
-RAM, used where they are (up to 64 KB of text; about 4 KB of main memory
+RAM, used where they are (up to 64 KB of text; about 2.3 KB of main memory
 are left).  The page store and what reads or writes a file through a
 page's address stay in main memory there.  Without overlays neither fits.
 Besides uilib's widgets, the overlays have the socket library (its two

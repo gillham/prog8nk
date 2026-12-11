@@ -1,5 +1,5 @@
 ; nk's copy of uilib's switches for the Commander X16: as uilib's own (at
-; 65a8f2b; it has to have every constant of that file), with half the
+; 8966da3; it has to have every constant of that file), with half the
 ; file picker's buffer, for the room in main memory, where the text is.
 %import xmem
 %import keyboard

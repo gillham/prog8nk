@@ -22,7 +22,7 @@
 ; dialogs: keys, the message boxes, and drawing a window
 %overlay 4, uilib.control_key, uilib.dialog_hotkey, uilib.dialog_undo, uilib.dialog_default, uilib.msg_box, uilib.ask_save_changes, uilib.ask_replace, uilib.button_width, uilib.window, uilib.window_title, uilib.window_outline, uilib.window_shadow, uilib.window_clear
 ; input fields, lists and the file picker
-%overlay 5, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.drive_choose, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files
+%overlay 5, uilib.input_key, uilib.input_draw, uilib.input_command, uilib.input_swap_undo, uilib.input_insert, uilib.clipboard_put, uilib.input_delete, uilib.input_start, uilib.input_delete_selection, uilib.input_changing, uilib.input_selection, uilib.input_run, uilib.list_run, uilib.list_key, uilib.list_draw, uilib.list_top, uilib.file_save, uilib.files_read, uilib.file_pick, uilib.save_files
 ; menus and the status line
 %overlay 6, uilib.menu_run, uilib.menu_draw_item, uilib.menubar_run, uilib.shortcut_text, uilib.menubar_title, uilib.menubar_draw, uilib.menu_width, uilib.menu_next, uilib.menubar_find, uilib.menu_item_selectable, uilib.menu_set_shortcuts, uilib.menu_popup, uilib.statusline_draw
 ; the log and its view
@@ -34,6 +34,10 @@
 %overlay 10, socket, xstream
 ; the text store: undo, and reading and writing a file
 %overlay 8, uilib_store.undo, uilib_store.read_room, uilib_store.read_done, uilib_store.init, uilib_store.copy_out, uilib_pagemem
+; Find, Go to line, the build's errors and the cursor's position, with
+; the editor's and the store's subroutines that only they use (and the
+; drive's dialog, for which overlay 5 has no room)
+%overlay 11, search, uilib.drive_choose, uilib.edit_find, uilib.edit_find_forward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
 nk_platform {
     %option ignore_unused
 
