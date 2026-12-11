@@ -89,6 +89,8 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
     runs another script in place of those: that one checks Find, Go to
     line, the cursor's position and the build's errors (its build fails
     on purpose, so the comparison at the end says no).
+    `test/agent/project.nkctl` checks a project of two files the same
+    way.
   - `make test-agent-x16` is the same on the Commander X16 (a Calypso,
     reached with `caly`): the program is run with `caly run --hard`, its
     overlays and `nk.conf` go to the SD card.  A newer caly (`caly.new` here) failed

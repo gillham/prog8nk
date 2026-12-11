@@ -62,7 +62,14 @@ agent_keys {
             beq  +
             clc
             rts
-+           jmp  (p8b_agent_keys.p8v_old_getin)
+            ; (not jmp (old_getin): the 6502 gets that wrong when the
+            ; variable's first byte is the last of a page)
++           lda  p8b_agent_keys.p8v_old_getin+1
+            pha
+            lda  p8b_agent_keys.p8v_old_getin
+            pha
+            php
+            rti
         }}
     }
 

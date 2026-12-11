@@ -115,7 +115,7 @@ and run a program, mount a disk image with its overlays), `c64screen.py`
 ## The Commander X16 (Calypso)
 
 nk runs on an X16 with a Calypso (192.168.70.81 here) since 2026-12-10,
-with the library at `187e78d` and the patched firmware (the library's
+with the library at `d2c5fb8` and the patched firmware (the library's
 `docs/calypso.md`).
 
 - `caly run --hard build/nkcx16.prg` runs a program; `caly upload FILE`
@@ -132,5 +132,8 @@ with the library at `187e78d` and the patched firmware (the library's
   built files): `nk_platform.net_setup()` reserves two banks of xmem's
   ("nk_net", a region for this run) and gives the first whole bank in
   them as `netbank`.  The overlays are in the banks from 1.
+- `src/socket_features.p8` is nk's copy of the library's switches with
+  `UDP = false` (`d2c5fb8`): nk uses TCP only, and without UDP the X16's
+  driver has no datagram buffer, 1.7 KB of main memory.
 - Four sockets: the build's and the control agent's at once work.
 - `make test-agent-x16` types a program, saves it and builds it there.

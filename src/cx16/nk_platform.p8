@@ -19,13 +19,13 @@
 ; page's bank and hands out addresses at $a000.  So it (uilib_store,
 ; uilib_pagemem, xpages) and what reads and writes a file through such
 ; an address (uilib.edit_load, edit_save, read_file_bytes,
-; write_file_bytes) stay in main memory.  That leaves about 4.4 KB of main
-; memory free (3.6 KB in the build with the control agent); the page
+; write_file_bytes) stay in main memory.  That leaves about 5.1 KB of main
+; memory free (4.3 KB in the build with the control agent); the page
 ; store wants 1 KB of it, though it has no use for it here.  A text of
 ; 16 KB typed, saved, opened, changed and saved again was the same on
 ; the host (2026-12-10).
 ;
-; src/cx16/uilib_features.p8 has a smaller buffer for the file picker,
+; src/uilib_features.p8 has a smaller buffer for the file picker,
 ; for the room in main memory.
 ;
 ; uilib keeps the screen under windows in banked RAM here (uilib
@@ -34,7 +34,7 @@
 %import uilib
 
 ; nk's own commands, menus and the status line
-%overlay 1, nk_platform, files, config, uilib.menu_run, uilib.menu_draw_item, uilib.menubar_run, uilib.shortcut_text, uilib.menubar_title, uilib.menubar_draw, uilib.menu_width, uilib.menu_next, uilib.menubar_find, uilib.menu_item_selectable, uilib.menu_set_shortcuts, uilib.menu_popup, uilib.statusline_draw, uilib.init, uilib.init_platform, uilib_pagemem.init, xpages.make
+%overlay 1, nk_platform, files, config, project, uilib.menu_run, uilib.menu_draw_item, uilib.menubar_run, uilib.shortcut_text, uilib.menubar_title, uilib.menubar_draw, uilib.menu_width, uilib.menu_next, uilib.menubar_find, uilib.menu_item_selectable, uilib.menu_set_shortcuts, uilib.menu_popup, uilib.statusline_draw, uilib.init, uilib.init_platform, uilib_pagemem.init, xpages.make
 ; dialogs and message boxes
 %overlay 2, uilib.dialog_run, uilib.control_draw, uilib.dialog_next, uilib.control_focus, uilib.control_field, uilib.control_list, uilib.radio_count, uilib.control_focusable, uilib.control_key, uilib.dialog_hotkey, uilib.dialog_undo, uilib.dialog_default, uilib.msg_box, uilib.ask_save_changes, uilib.ask_replace, uilib.button_width
 ; input fields, lists, the file picker, the log and its view

@@ -12,8 +12,9 @@
 ; saves, F5 builds, F6 goes to the next error of the build, F7 shows the
 ; log; C=-O opens a file, C=-S saves, C=-Z undoes, C=-F finds, C=-G finds
 ; the next, C=-L goes to a line, C=-R builds and runs the program (nk
-; ends), C=-Q or STOP quits.  (On the X16 C= is
-; Alt.)  The cursor's line and column are on the right of the menu bar.
+; ends), F2 lists the project's files to go to one, C=-Q or STOP quits.
+; (On the X16 C= is Alt.)  The cursor's line and column are at the right
+; end of the editor's top line.
 ;
 ; On the C64 the program has overlays and needs an REU (the list of
 ; overlays, the font and the text's page store are in
@@ -54,6 +55,9 @@ main {
     const ubyte CMD_GOTO = 16
     const ubyte CMD_NEXT_ERROR = 17
     const ubyte CMD_RUN = 18
+    const ubyte CMD_PROJECT = 19
+    const ubyte CMD_PROJECT_ADD = 20
+    const ubyte CMD_PROJECT_REMOVE = 21
 
     uilib.MenuItem[8] file_items = [
         ["&New", CMD_NEW, 0],
@@ -72,6 +76,11 @@ main {
         ["Find &next", CMD_FIND_NEXT, 0],
         ["&Go to line...", CMD_GOTO, 0]
     ]
+    uilib.MenuItem[3] project_items = [
+        ["&Files...  f2", CMD_PROJECT, 0],
+        ["&Add this file", CMD_PROJECT_ADD, 0],
+        ["&Remove this file", CMD_PROJECT_REMOVE, 0]
+    ]
     uilib.MenuItem[6] build_items = [
         ["&Build", CMD_BUILD, 0],
         ["&Run", CMD_RUN, 0],
@@ -83,11 +92,12 @@ main {
     uilib.MenuItem[1] options_items = [
         ["&Settings...", CMD_SETTINGS, 0]
     ]
-    uilib.Menu[4] menus = [
+    uilib.Menu[5] menus = [
         ["&File", &&file_items[0], len(file_items), 0],
         ["&Edit", &&edit_items[0], len(edit_items), 0],
+        ["&Project", &&project_items[0], len(project_items), 0],
         ["&Build", &&build_items[0], len(build_items), 0],
-        ["O&ptions", &&options_items[0], len(options_items), 0]
+        ["Op&tions", &&options_items[0], len(options_items), 0]
     ]
 
     ; (the platform sets the theme, for a font with box lines of its own)
@@ -102,7 +112,7 @@ main {
     ]
     uilib.StatusLine status_line = [&&status_items[0], len(status_items), 0, &&style]
 
-    ; C64 OS's keys.  They come before the menus' hotkeys (E, B, P; the
+    ; C64 OS's keys.  They come before the menus' hotkeys (E, P, B, T; the
     ; File menu's F is Find's: F1 opens that menu)
     uilib.KeyCommand[8] key_commands = [
         ['o', uilib.MENU_MODS, CMD_OPEN],
@@ -132,7 +142,10 @@ main {
     str client = "?" * 15
     str target = "?" * 15
     str main_file = "?" * 16
-    str extra_file = "?" * 16
+    ; the text that was open at the last Run, and the cursor's line: nk
+    ; opens it when it starts
+    str open_file = "?" * 16
+    str open_line = "?" * 5
 
     str text = "?" * 79             ; for messages and log lines
 
@@ -184,6 +197,8 @@ main {
             agent.start()
         if nk_features.AUTOSTART
             autostart()
+        else if open_file[0] != 0
+            reopen()
 
         repeat {
             ubyte key = uilib.edit_run(&&view, &&style)
@@ -196,6 +211,8 @@ main {
             ; want to know of the shift)
             if key == uilib.KEY_F6
                 command = CMD_NEXT_ERROR
+            if key == uilib.KEY_F2
+                command = CMD_PROJECT
             if command == 0 {
                 ; C= and a menu's hotkey
                 ubyte index = uilib.menubar_find(&&bar, key)
@@ -218,6 +235,9 @@ main {
                 CMD_FIND_NEXT -> search.find()
                 CMD_GOTO -> search.go_to()
                 CMD_NEXT_ERROR -> search.next_error()
+                CMD_PROJECT -> project.choose()
+                CMD_PROJECT_ADD -> project.add_this()
+                CMD_PROJECT_REMOVE -> project.remove_this()
                 CMD_BUILD -> build.run()
                 CMD_RUN -> build.run_program()
                 CMD_CONNECT -> build.test()
@@ -250,8 +270,22 @@ main {
         }
     }
 
-    ; Run: nk ends here, and the program of the disk is started
+    ; the text of the last Run, where the cursor was
+    sub reopen() {
+        void strings.copy(open_file, name)
+        if uilib.edit_load(name) {
+            void uilib.edit_goto(conv.str2uword(open_line), 1)
+            message(name)
+        } else
+            name[0] = 0
+    }
+
+    ; Run: nk ends here, and the program of the disk is started.  nk.conf
+    ; gets the text's name and line, for nk's next start.
     sub launch(str program) {
+        void strings.copy(name, open_file)
+        void strings.copy(conv.str_uw(uilib.edit_line()), open_line)
+        void config.save()
         if nk_features.AGENT
             agent.stop()
         build.done()
@@ -291,6 +325,7 @@ main {
 files {
     sub new() {
         if may_lose() {
+            project.remember()
             uilib.edit_new()
             main.name[0] = 0
             main.message("new text")
@@ -298,22 +333,36 @@ files {
     }
 
     sub open() {
-        if not may_lose()
-            return
         ubyte height = min(uilib.screen_height - 6, 18)
         uword file = uilib.file_pick("Open", uilib.NULL, &&main.style, uilib.screen_width / 2 - 10, 2, 20, height)
-        if file == uilib.NULL
-            return
+        if file != uilib.NULL
+            void load(file)
+    }
+
+    ; another file in place of the text (which is saved first if that is
+    ; wanted), with the cursor where it was when the file is one of the
+    ; project.  True when it is the text now; it is at once when it was
+    ; the text already.
+    sub load(str file) -> bool {
+        if strings.compare(file, main.name) == 0
+            return true
+        if not may_lose()
+            return false
+        project.remember()
         void strings.ncopy(file, main.name, len(main.name))
         main.message("reading...")
         if not uilib.edit_load(main.name) {
             main.name[0] = 0
             void uilib.msg_box("Open", "the file could\nnot be read", "&Ok", &&main.style)
             main.message("")
-        } else if uilib.edit_cut
+            return false
+        }
+        project.restore()
+        if uilib.edit_cut
             main.message("too long: the end is left out")
         else
             main.message(main.name)
+        return true
     }
 
     sub save() -> bool {
@@ -368,13 +417,15 @@ config {
     str file = "nk.conf"
     const uword SIZE = 512          ; (of main.io)
 
-    uword[6] @nosplit keys = ["host", "port", "client", "target", "main", "extra"]
-    uword[6] @nosplit values = [main.host, main.port, main.client, main.target, main.main_file, main.extra_file]
-    ubyte[6] sizes = [len(main.host), len(main.port), len(main.client), len(main.target), len(main.main_file), len(main.extra_file)]
+    ; (the project's files are lines of their own: file=name, one each;
+    ; extra=name, of nk before it had projects, is one too)
+    uword[7] @nosplit keys = ["host", "port", "client", "target", "main", "open", "line"]
+    uword[7] @nosplit values = [main.host, main.port, main.client, main.target, main.main_file, main.open_file, main.open_line]
+    ubyte[7] sizes = [len(main.host), len(main.port), len(main.client), len(main.target), len(main.main_file), len(main.open_file), len(main.open_line)]
 
     const ubyte WIDTH = 38
-    const ubyte HEIGHT = 16
-    uilib.Control[14] controls = [
+    const ubyte HEIGHT = 14
+    uilib.Control[12] controls = [
         [uilib.ControlKind::label, "&Host:", 2, 1, 0, 0, uilib.NULL, 0, 0],
         [uilib.ControlKind::input, uilib.NULL, 10, 1, 26, 0, &main.host, len(main.host) + 1, 0],
         [uilib.ControlKind::label, "&Port:", 2, 3, 0, 0, uilib.NULL, 0, 0],
@@ -385,10 +436,8 @@ config {
         [uilib.ControlKind::input, uilib.NULL, 10, 7, 16, 0, &main.target, len(main.target) + 1, 0],
         [uilib.ControlKind::label, "&Main:", 2, 9, 0, 0, uilib.NULL, 0, 0],
         [uilib.ControlKind::input, uilib.NULL, 10, 9, 17, 0, &main.main_file, len(main.main_file) + 1, 0],
-        [uilib.ControlKind::label, "&Extra:", 2, 11, 0, 0, uilib.NULL, 0, 0],
-        [uilib.ControlKind::input, uilib.NULL, 10, 11, 17, 0, &main.extra_file, len(main.extra_file) + 1, 0],
-        [uilib.ControlKind::button, "&Ok", 2, 13, 0, 0, uilib.NULL, 0, 1],
-        [uilib.ControlKind::button, "&Cancel", 9, 13, 0, 0, uilib.NULL, 0, 0]
+        [uilib.ControlKind::button, "&Ok", 2, 11, 0, 0, uilib.NULL, 0, 1],
+        [uilib.ControlKind::button, "&Cancel", 9, 11, 0, 0, uilib.NULL, 0, 0]
     ]
     uilib.Dialog dialog = ["Settings", &&controls[0], len(controls), 0, 0, WIDTH, HEIGHT, 1]
 
@@ -398,7 +447,9 @@ config {
         void strings.copy("nk", main.client)
         void strings.copy(nk_platform.TARGET, main.target)
         main.main_file[0] = 0
-        main.extra_file[0] = 0
+        main.open_file[0] = 0
+        main.open_line[0] = 0
+        project.clear()
     }
 
     ; reads nk.conf from the current drive; false when it is not there
@@ -436,6 +487,8 @@ config {
             if strings.compare(line, keys[i]) == 0
                 void strings.ncopy(line + equals + 1, values[i], sizes[i])
         }
+        if strings.compare(line, "file") == 0 or strings.compare(line, "extra") == 0
+            void project.add(line + equals + 1)
     }
 
     ; writes nk.conf to the current drive, in place of the one there: a
@@ -449,6 +502,13 @@ config {
             put("=")
             put(values[i])
             put("\n")
+        }
+        if project.count != 0 {
+            for i in 0 to project.count - 1 {
+                put("file=")
+                put(project.name_of(i))
+                put("\n")
+            }
         }
         return uilib.write_file_close()
     }
@@ -508,7 +568,7 @@ build {
     ubyte fd
     bool connected
     str ascii_host = "?" * 39
-    str project = "?" * 16
+    str project_name = "?" * 16
     uword payload                   ; in main.io, behind the record's three bytes
     ubyte status = STATUS_NONE      ; of the last build
     long sent                       ; bytes of the file that is being sent
@@ -628,21 +688,22 @@ build {
         if not send(REC_HELLO, 2 + strings.length(main.client))
             return false
 
-        ; the project (the text's name without its ending), a 0, the target
-        void strings.copy(main.name, project)
+        ; the project (the main file's name without its ending), a 0, the
+        ; target
+        void strings.copy(if main.main_file[0] != 0 main.main_file else main.name, project_name)
         ubyte dot
         bool found
-        dot, found = strings.rfind(project, '.')
+        dot, found = strings.rfind(project_name, '.')
         if found and dot != 0
-            project[dot] = 0
-        ubyte length = strings.copy(project, payload)
+            project_name[dot] = 0
+        ubyte length = strings.copy(project_name, payload)
         length++
         length += strings.copy(main.target, payload + length)
         if not send(REC_PROJECT, length)
             return false
 
         ; the files: the text here, the main file if it is another, and the
-        ; extra file
+        ; project's other files
         bool text_is_main = main.main_file[0] == 0 or strings.compare(main.main_file, main.name) == 0
         if not text_is_main {
             if not send_disk(main.main_file, FILE_TEXT | FILE_MAIN)
@@ -650,9 +711,15 @@ build {
         }
         if not send_text(if text_is_main FILE_TEXT | FILE_MAIN else FILE_TEXT)
             return false
-        if main.extra_file[0] != 0 and strings.compare(main.extra_file, main.name) != 0 and strings.compare(main.extra_file, main.main_file) != 0 {
-            if not send_disk(main.extra_file, FILE_TEXT)
-                return false
+        if project.count != 0 {
+            ubyte i
+            for i in 0 to project.count - 1 {
+                uword other = project.names + i * project.ENTRY
+                if strings.compare(other, main.name) != 0 and strings.compare(other, main.main_file) != 0 {
+                    if not send_disk(other, FILE_TEXT)
+                        return false
+                }
+            }
         }
         if not send(REC_BUILD, 0)
             return false
@@ -930,15 +997,23 @@ search {
     uilib.InputField ask_field = [&&find_text, len(find_text) + 1, 0, 0, 0, 0]
 
     ; (uilib.edit_on_move: the cursor moved, or the editor starts again)
-    ; the cursor's line and column, "12:5", on the right of the menu bar
-    const ubyte POSITION_WIDTH = 10
+    ; the cursor's line and column, "12:5", at the right end of the
+    ; editor's top line (the menu bar has no room for it in 40 columns)
+    const ubyte POSITION_WIDTH = 11
     str position = "?" * 12
     sub show_position() {
         uilib.edit_moved = false
         void strings.copy(conv.str_uw(uilib.edit_line()), position)
         void strings.append(position, ":")
         void strings.append(position, conv.str_uw(uilib.edit_col()))
-        uilib.draw_text(uilib.screen_width - POSITION_WIDTH, 0, position, POSITION_WIDTH, main.style.color, true)
+        ubyte length = strings.length(position)
+        ubyte col = uilib.screen_width - 1 - POSITION_WIDTH
+        ; (the frame's line again where a longer one was)
+        ^^uilib.Theme theme = main.style.theme
+        if theme == uilib.NULL
+            theme = uilib.theme1
+        uilib.fill(col, 1, POSITION_WIDTH - length, theme.tl, main.style.color, false)
+        uilib.draw_text(col + POSITION_WIDTH - length, 1, position, length, main.style.color, false)
     }
 
     ; asks for a text on the message row: false for STOP
@@ -976,7 +1051,8 @@ search {
 
     ; the next error of the last build (after the last one, the first
     ; again): on the message row, as "2/5 name 12: text", and the cursor
-    ; there when it is in this text
+    ; there when it is in this text, or in a file of the project, which
+    ; is opened then
     sub next_error() {
         if build.error_kept == 0 {
             main.message("no errors")
@@ -989,6 +1065,8 @@ search {
             xmem.fetch(build.error, build.error_region + build.error_shown as uword * build.ERROR_SIZE, build.ERROR_SIZE)
         uword file = build.error + build.ERROR_FILE
         uword line = mkword(build.error[1], build.error[0])
+        ; (a file of the project is opened for it)
+        project.open(file)
         void strings.copy(conv.str_ub(build.error_shown + 1), main.text)
         void strings.append(main.text, "/")
         void strings.append(main.text, conv.str_ub(build.error_count))
@@ -1005,5 +1083,125 @@ search {
         main.message(main.text)
         if here
             void uilib.edit_goto(line, build.error[2])
+    }
+}
+
+; The project: the files that a build sends besides the text and the main
+; file (nk.conf's lines file=name), and where the cursor was in each, to
+; go from one to the other.
+project {
+    const ubyte MAX = 8
+    const ubyte ENTRY = 17          ; a name and its 0
+    uword names = memory("nk_project", MAX * ENTRY, 1)
+    uword[MAX] @nosplit items       ; the names' addresses, for the list
+    uword[MAX] lines                ; the cursor's line in each; 0: not known
+    ubyte[MAX] columns
+    ubyte count
+    uilib.ListBox list = [uilib.NULL, 0, "Project", 0, 2, 20, 0]
+
+    sub clear() {
+        count = 0
+    }
+
+    sub name_of(ubyte index) -> uword {
+        return names + index * ENTRY
+    }
+
+    ; a file's number in the project; 255: it is not one of them
+    sub find(str name) -> ubyte {
+        ubyte i = 0
+        while i < count {
+            if strings.compare(name, name_of(i)) == 0
+                return i
+            i++
+        }
+        return 255
+    }
+
+    ; false when it is there already, or there is no room
+    sub add(str name) -> bool {
+        if name[0] == 0 or count == MAX or find(name) != 255
+            return false
+        void strings.ncopy(name, name_of(count), ENTRY - 1)
+        lines[count] = 0
+        count++
+        return true
+    }
+
+    ; (an error's file) the file as the text, if it is one of the project
+    sub open(str name) {
+        if find(name) != 255
+            void files.load(name)
+    }
+
+    ; the cursor's place in the text, if it is a file of the project
+    sub remember() {
+        ubyte i = find(main.name)
+        if i != 255 {
+            lines[i] = uilib.edit_line()
+            columns[i] = lsb(uilib.edit_col())
+        }
+    }
+
+    ; ... and the cursor there again, when the file was read
+    sub restore() {
+        ubyte i = find(main.name)
+        if i != 255 and lines[i] != 0
+            void uilib.edit_goto(lines[i], columns[i])
+    }
+
+    ; the list of the files: Return opens one
+    sub choose() {
+        if count == 0 {
+            main.message("no files: see project, add this file")
+            return
+        }
+        ubyte i
+        for i in 0 to count - 1
+            items[i] = name_of(i)
+        list.items = &&items
+        list.count = count
+        list.col = uilib.screen_width / 2 - 10
+        list.height = count + 2
+        i = find(main.name)
+        if i == 255
+            i = 0
+        i = uilib.list_run(&&list, &&main.style, i)
+        if i != 255
+            void files.load(name_of(i))
+    }
+
+    sub add_this() {
+        if main.name[0] == 0
+            main.message("save the text first")
+        else if add(main.name)
+            saved("added to the project")
+        else
+            main.message("not added: it is there, or 8 are")
+    }
+
+    sub remove_this() {
+        ubyte i = find(main.name)
+        if i == 255 {
+            main.message("not a file of the project")
+            return
+        }
+        count--
+        while i < count {
+            void strings.copy(name_of(i + 1), name_of(i))
+            lines[i] = lines[i + 1]
+            columns[i] = columns[i + 1]
+            i++
+        }
+        saved("removed from the project")
+    }
+
+    ; nk.conf with the project as it is now
+    sub saved(str what) {
+        main.message("writing nk.conf...")
+        if config.save()
+            main.message(what)
+        else
+            main.message("nk.conf could not be written")
     }
 }

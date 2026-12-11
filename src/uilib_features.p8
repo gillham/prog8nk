@@ -1,6 +1,6 @@
-; nk's copy of uilib's switches for the Commander X16: as uilib's own (at
+; nk's copy of uilib's switches, for both machines: as uilib's own (at
 ; 8966da3; it has to have every constant of that file), with half the
-; file picker's buffer, for the room in main memory, where the text is.
+; file picker's buffer, for the room in main memory.
 %import xmem
 %import keyboard
 

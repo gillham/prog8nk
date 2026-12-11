@@ -1,0 +1,55 @@
+# A project of two files: both are sent, an error in the other file opens
+# it, and the list (F2) goes back with the cursor where it was.
+#   SCRIPTS=test/agent/project.nkctl tools/agenttest.sh c64   (or x16)
+wait agent connected
+# the module, with an error in line 4
+line %import textio
+line helper {
+line sub hello() {
+line txt.print(oops)
+line }
+line }
+key f3
+wait Save as
+type proja.p8
+key return
+when Replace: key y
+expect saved
+# Project, Add this file
+key f1 right right a
+expect added to the project
+# File, New: the main file
+key f1 n
+expect new text
+line %import proja
+line main {
+line sub start() {
+line helper.hello()
+line }
+line }
+key f3
+wait Save as
+type projb.p8
+key return
+when Replace: key y
+expect saved
+key f1 right right a
+expect added to the project
+# Build: the error is in the module, which is opened for it
+key f5
+expect press a key
+expect sent proja.p8
+key return
+screen
+expect proja.p8 -
+expect 1/1 4:
+expect 4:11
+# the list of the project: back to the main file, where the cursor was
+key f2
+wait Project
+screen
+key down return
+wait projb.p8 -
+expect 7:1
+screen
+info

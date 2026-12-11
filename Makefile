@@ -34,7 +34,8 @@ X16_ENCODING = -encoding iso
 # REU size in KB for the emulator
 EMU_REUSIZE = 16384
 
-SRCS	= $(wildcard src/*.p8)
+# (p8lib.lock too: a new version of a library is a reason to build again)
+SRCS	= $(wildcard src/*.p8) p8lib.lock
 
 # The -srcdirs of a target: "p8lib srcdirs -own" puts this project's src
 # and src/<target> before the libraries', so src/c64/uilib_editstore.p8 is
@@ -59,11 +60,11 @@ build/nkcx16.prg: src/nk.p8 $(SRCS) $(wildcard src/cx16/*) build/x16.encoding
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -meminfo -target cx16 $(X16_ENCODING) -srcdirs "$$dirs" -o $@ $<
 
-build/nkclic64.prg: src/nkcli.p8 src/c64/nkcli_platform.p8
+build/nkclic64.prg: src/nkcli.p8 src/c64/nkcli_platform.p8 p8lib.lock
 	dirs=$$(p8lib srcdirs -target c64 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -target c64 -srcdirs "$$dirs" -o $@ $<
 
-build/nkclicx16.prg: src/nkcli.p8 src/cx16/nkcli_platform.p8
+build/nkclicx16.prg: src/nkcli.p8 src/cx16/nkcli_platform.p8 p8lib.lock
 	dirs=$$(p8lib srcdirs -target cx16 -own) || exit 1; \
 	$(PCC) $(PCCARGS) -target cx16 -srcdirs "$$dirs" -o $@ $<
 

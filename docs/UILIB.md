@@ -10,7 +10,7 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `8966da3`, which has all of this, and the
+`p8lib.lock` pins uilib at `65e9fd6`, which has all of this, and the
 editor's position (`edit_line()`, `edit_col()`, `edit_on_move`),
 `edit_goto()` and `edit_find()` (uilib's README, "The cursor's
 position, go to, find"), which nk's block `search` uses: the position
@@ -41,6 +41,11 @@ IDE-type tool needs came in these, since `8f085b9`:
   (see "Testing").
 - `2194cc0` `make test`: `tools/uictl.py` runs nkctl's script commands
   against uilib's demos from outside (see "Testing").
+- `8966da3` the editor's position, go to and find (see "Position, go
+  to, find"); `edit_new()` and `edit_load()` reset everything but the
+  yank buffer.
+- `65e9fd6` a file's old version is scratched with `"s:name"` (see
+  "The Commander X16").
 
 A later uilib comes with `p8lib update`.
 
@@ -97,6 +102,7 @@ main {
 | the compiler's output, errors | a text buffer as a log: `textbuf_line(&&log, text)` keeps the last lines; `textview_run()` scrolls through it |
 | choose `file.nk` or a source | `file_pick(title, "*.nk", ...)`; `drive_choose()` for the drive |
 | edit a source | `uilib_edit`: `edit_load()`, `edit_run()`, `edit_save()`; `uilib_store.modified`; `file_error()` when a save fails |
+| line:column, go to an error, find | `edit_line()`, `edit_col()`, `edit_on_move`; `edit_goto(line, col)`; `edit_find(pattern, forward, ignore_case)` |
 | commands | a menu bar (`menubar_run()`), a status line of keys (`statusline_draw()`, `statusline_command()`), key commands |
 | server address, port, settings | a dialog of input fields, check boxes, radio buttons (`dialog_run()`) |
 | messages, "Save the changes?" | `msg_box()`, `ask_save_changes()` |
@@ -138,6 +144,95 @@ Open, Save, Save as, New and Quit.
   top of usable main memory ($cfe0 on the C64, $c000 with overlays,
   $a000 while BASIC's ROM is in, as with floats; $9f00 on the X16).
 
+### Position, go to, find
+
+uilib's README, "The cursor's position, go to, find", has them in full;
+its `demo/edit.p8` uses them (the block `search`: C=-F, C=-G, C=-H,
+C=-L and the line:column on the message row).
+
+- `uilib.edit_line()` and `edit_col()`: the cursor's line and column,
+  from 1.  Cheap after every key: `edit_line()` counts on from the line
+  it counted last, and from the start only when the text changed above
+  it.  It uses the store's change tracking (`uilib_store.change_start`)
+  and calls `change_reset()`, so nk should not use that tracking itself.
+- Before `edit_run()` waits for a key it looks whether the cursor moved
+  or the text changed.  If so it sets `uilib.edit_moved` (the program
+  clears it) and calls the subroutine at `uilib.edit_on_move` (0: none),
+  which can draw the position.
+- `uilib.edit_goto(line, col) -> bool`: a line past the end is the last
+  line, a column past the end of a line its end.  A line outside the
+  window is shown with a third of the window above it.  False only for
+  an empty text.  For a compiler's "file:line:col".
+- `uilib.edit_find(pattern, forward, ignore_case) -> bool`: 1 to
+  `uilib.EDIT_FIND_MAX` (32) characters within a line.  Forward it finds
+  the first match after the cursor, backward the last one before it,
+  and goes round the end of the text once.  The cursor goes to the
+  start of the match; false leaves it where it was.  `ignore_case` folds
+  PETSCII's two sets of capitals, and in ISO the Latin-1 letters too.
+  nk has the dialog and keeps the pattern for "find next".  It reads the
+  text through `uilib_store.copy_out()` into `uilib.edit_chars` (256
+  bytes, main memory) and keeps no page's address, so it works with the
+  page store on the X16.
+
+### Several texts, one at a time
+
+The store holds one text.  To go back to a file where the user was:
+
+```prog8
+uword line = uilib.edit_line()
+uword col = uilib.edit_col()
+void uilib.edit_load("b.p8")
+...
+void uilib.edit_load("a.p8")
+void uilib.edit_goto(line, col)
+```
+
+`edit_load()` and `edit_new()` empty the undo log, put the marks at the
+start, scroll back to the left, and clear `edit_cut` and what
+`edit_line()` and the up and down keys remember.  The store's yank
+buffer stays.  `uilib_store.modified` is false after `edit_load()`,
+`edit_new()` and a `edit_save()` that was written; true after typing,
+deleting or `edit_undo()`, also an undo back to the saved text (the
+store does not know where the save was).
+
+### Keys the editor gives back
+
+`edit_run()` takes only the cursor keys, Home, CLR, DEL, Return and the
+characters ($20-$7e, $a0-$ff), and none of them with C=/Alt or CTRL
+held.  Every other key comes back with `uilib.key_mods` still set: any
+key with C= (Alt on the X16) or CTRL, STOP, F1-F8, Tab and back-Tab,
+Insert, shift-Return, shift-STOP, and the X16's other keys (F9-F12,
+End, Page up and down ...).  The same on the C64 with the scanner and on
+the X16 in PETSCII and in ISO.  Shift with a letter types the capital.
+The list per machine is in uilib's README, "Keys that come back to the
+program".
+
+### Sizes and overlays
+
+Bytes, C64 / X16; p8c leaves out what is not called, so there is no
+switch:
+
+| Part | Subroutines | C64 | X16 |
+|---|---|---|---|
+| always | `edit_note_move` (in `edit_run`) | 111 | 111 |
+| position | `edit_line`, `edit_col`, `edit_count_lines` | 350 | 345 |
+| go to | `edit_goto`, `edit_place`, the store's `line_offset`, `prev_line` | 590 | 585 |
+| find | `edit_find`, `edit_find_forward`, `edit_find_backward`, `edit_match`, `edit_fold` (and `edit_place`) | 1070 | 1045 |
+
+With the page store the position also brings in the store's
+`line_number` and a larger `line_offset`: about 430 bytes more.
+
+All of these may be in an overlay, on the C64 and the X16, except
+`edit_note_move`, which calls `edit_on_move` through `call()` and stays
+in the main program.  The subroutine at `edit_on_move` may be in an
+overlay (its address is then p8c's thunk).  The store's own routines
+(`uilib_store.line_offset`, `line_number`, `prev_line`) may be in an
+overlay on the C64 but not on the X16, where the page store maps its
+pages at $a000, the overlays' window.  uilib's demo has, in its C64 REU
+build:
+
+    %overlay 2, uilib.edit_find, uilib.edit_find_forward, uilib.edit_find_backward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib.input_run, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
+
 ## Memory
 
 uilib's editor demo, which has the dialogs, file picker, Save as and the
@@ -154,12 +249,12 @@ the text are the ways out.  The X16's banked RAM is not used yet.
 
 ### nk's own numbers (2026-12-09)
 
-`make` prints them (`-meminfo`).  C64: the main program ends at $a5ff,
+`make` prints them (`-meminfo`).  C64: the main program ends at $a4ff,
 below the font at $b000, which leaves four pages for the text's cache;
-eleven overlays (`src/c64/nk_platform.p8` has the list and says what is in
+twelve overlays (`src/c64/nk_platform.p8` has the list and says what is in
 each), 34 KB in `nkc64.non`.  X16: six overlays (RAM banks 1 to 6, 8 KB
 each; `src/cx16/nk_platform.p8`), the page store with its pages in banked
-RAM, used where they are (up to 64 KB of text; about 4.4 KB of main memory
+RAM, used where they are (up to 64 KB of text; about 5.1 KB of main memory
 are left).  The page store and what reads or writes a file through a
 page's address stay in main memory there.  Without overlays neither fits.
 Besides uilib's widgets, the overlays have the socket library (its two
@@ -256,13 +351,21 @@ has:
   `|` for them.  Not copied from the ROM's PETSCII font: its place there
   is not a fixed one, and the lines are easily made.  Seen in the
   emulator and run on the X16 (2026-12-10).
+- **Scratching the old file** (fixed in `65e9fd6`): `write_file_open()`
+  used `"s0:name"`.  The X16's DOS does not delete the named file for
+  that, and the file that was written before is gone afterwards (a
+  program of 40 lines shows it, in PETSCII and in ISO).  It is
+  `"s:name"` now, as the compiler's diskio has it.  In nk this lost a
+  text's file when nk.conf was written after it (the settings, the
+  project); `test/agent/project.nkctl` passes on the X16 with the fix
+  (2026-12-10).
 - **ISO**: a program built with `p8c -encoding iso` has `uilib.ISO` true,
   and `uilib.init()` switches the screen (uilib's README, "ISO on the
   Commander X16").  nk is built so for the X16 (the Makefile's
   `X16_ENCODING`; empty for PETSCII): no `txt.lowercase()`, character
   set 0 to the server, the host name as it is.  Its texts, `nk.conf` and
   file names are ISO.  `make test-agent-x16` passes so since `b11c919`,
-  which has uilib's DOS commands (`"s0:"`, `",s,w"`) in PETSCII; before,
+  which has uilib's DOS commands (the scratch, `",s,w"`) in PETSCII; before,
   every save failed with `00,OK,00,00`.  (The compiler's diskio writes
   in an ISO program as it is.)
 - The agent cannot give a key its modifiers there: uilib asks the KERNAL

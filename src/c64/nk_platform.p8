@@ -13,7 +13,7 @@
 ; and inserting; it has to end below the font at $b000 with a page or more
 ; to spare for the text's cache (see `make` and its -meminfo).
 ; nk's own commands, the saved screens under windows, and the disk
-%overlay 1, files, config, xrects, diskio
+%overlay 1, xrects, diskio
 ; the network: the Ultimate's command interface; and the font, which is
 ; put in place once
 %overlay 2, socket_uci_hw, font
@@ -35,9 +35,13 @@
 ; the text store: undo, and reading and writing a file
 %overlay 8, uilib_store.undo, uilib_store.read_room, uilib_store.read_done, uilib_store.init, uilib_store.copy_out, uilib_pagemem
 ; Find, Go to line, the build's errors and the cursor's position, with
-; the editor's and the store's subroutines that only they use (and the
-; drive's dialog, for which overlay 5 has no room)
-%overlay 11, search, nk_platform.launch, main.launch, uilib.drive_choose, uilib.edit_find, uilib.edit_find_forward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
+; the editor's and the store's subroutines that only they use
+%overlay 11, search, uilib.edit_find, uilib.edit_find_forward, uilib.edit_find_backward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
+; the file commands with the drive's dialog, the settings, the project's
+; files and Run's way out (which call
+; each other: a call from one overlay into another costs 47 bytes of
+; main memory for each subroutine that is called so)
+%overlay 12, files, config, project, uilib.drive_choose, main.launch, nk_platform.launch
 nk_platform {
     %option ignore_unused
 
