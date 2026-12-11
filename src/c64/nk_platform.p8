@@ -37,7 +37,7 @@
 ; Find, Go to line, the build's errors and the cursor's position, with
 ; the editor's and the store's subroutines that only they use (and the
 ; drive's dialog, for which overlay 5 has no room)
-%overlay 11, search, uilib.drive_choose, uilib.edit_find, uilib.edit_find_forward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
+%overlay 11, search, nk_platform.launch, main.launch, uilib.drive_choose, uilib.edit_find, uilib.edit_find_forward, uilib.edit_match, uilib.edit_fold, uilib.edit_goto, uilib.edit_place, uilib.edit_line, uilib.edit_col, uilib.edit_count_lines, uilib_store.line_offset, uilib_store.line_number, uilib_store.prev_line
 nk_platform {
     %option ignore_unused
 
@@ -72,6 +72,103 @@ nk_platform {
 
     sub screen_stop() {
         font.stop()
+    }
+
+    ; Run: leaves nk and starts a program of the disk, as LOAD and RUN
+    ; would.  A piece of code at LAUNCH, where the program does not come
+    ; to lie, puts the machine's screen and vectors back, loads the file
+    ; to its own address and jumps to the number of the SYS in its BASIC
+    ; line.  The machine is reset when there is no such line, when the
+    ; file cannot be loaded, and when the program returns.
+    const uword LAUNCH = $0334
+    const uword LAUNCH_LENGTH = LAUNCH + $b0
+    const uword LAUNCH_DEVICE = LAUNCH + $b1
+    const uword LAUNCH_NAME = LAUNCH + $b2      ; 17 bytes
+    sub launch(str name, ubyte device) {
+        @(LAUNCH_LENGTH) = strings.copy(name, LAUNCH_NAME)
+        @(LAUNCH_DEVICE) = device
+        %asm {{
+            ldx  #0
+-           lda  _code,x
+            sta  p8b_nk_platform.p8c_LAUNCH,x
+            inx
+            cpx  #_end-_start
+            bne  -
+            jmp  p8b_nk_platform.p8c_LAUNCH
+_code       .logical p8b_nk_platform.p8c_LAUNCH
+_start      sei
+            jsr  $ff8a          ; RESTOR: the KERNAL's vectors
+            jsr  $ff84          ; IOINIT: the CIAs, as the KERNAL reads the keyboard
+            jsr  $ff81          ; CINT: the screen
+            cli
+            lda  p8b_nk_platform.p8c_LAUNCH_LENGTH
+            ldx  #<p8b_nk_platform.p8c_LAUNCH_NAME
+            ldy  #>p8b_nk_platform.p8c_LAUNCH_NAME
+            jsr  $ffbd          ; SETNAM
+            lda  #1
+            ldx  p8b_nk_platform.p8c_LAUNCH_DEVICE
+            ldy  #1             ; to the file's own address
+            jsr  $ffba          ; SETLFS
+            lda  #0
+            jsr  $ffd5          ; LOAD
+            bcs  _fail
+
+            ; the BASIC line of the program: SYS and its number
+            lda  $0805
+            cmp  #$9e
+            bne  _fail
+            lda  #0
+            sta  _addr
+            sta  _addr+1
+            tax
+_space      inx
+            lda  $0805,x
+            cmp  #$20
+            beq  _space
+_digit      sec
+            sbc  #$30
+            cmp  #10
+            bcs  _go
+            pha
+            ; ten times what there is, and the digit
+            asl  _addr
+            rol  _addr+1
+            lda  _addr
+            sta  _twice
+            lda  _addr+1
+            sta  _twice+1
+            asl  _addr
+            rol  _addr+1
+            asl  _addr
+            rol  _addr+1
+            clc
+            lda  _addr
+            adc  _twice
+            sta  _addr
+            lda  _addr+1
+            adc  _twice+1
+            sta  _addr+1
+            pla
+            clc
+            adc  _addr
+            sta  _addr
+            bcc  +
+            inc  _addr+1
++           inx
+            lda  $0805,x
+            jmp  _digit
+_go         lda  _addr
+            ora  _addr+1
+            beq  _fail
+            jsr  _run
+_fail
+            jmp  ($fffc)
+_run        jmp  (_addr)
+_addr       .word 0
+_twice      .word 0
+_end        .cerror _end > p8b_nk_platform.p8c_LAUNCH_LENGTH, "the launch code is too long"
+            .here
+        }}
     }
 
     ; a row of the screen, as screen codes (for the control agent)

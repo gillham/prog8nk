@@ -123,6 +123,12 @@ when writing or debugging `%asm`, `asmsub`, `extsub`, or `.asm` code.
   for memory there (`nk_platform.net_setup()` does for `net.bin`).  The
   X16's main program has to end some kilobytes below $9f00: what is left
   is the room for the text.
+- Run (`build.run_program()`, `nk_platform.launch()`) ends nk: a piece
+  of code in low memory ($0334 on the C64, $0400 on the X16) loads the
+  built program and jumps to the address of the SYS in its BASIC line.
+  A script of `nkctl.py` that uses it ends with "nk closed the agent's
+  connection": look at the machine (the C64's screen; on the X16 let the
+  program write a file and fetch it with `caly download`).
 - Try to keep code portable between the C64 and the X16; ask when unsure.
 - Commit only when the user asks.
 

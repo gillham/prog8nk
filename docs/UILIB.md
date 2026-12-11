@@ -154,12 +154,12 @@ the text are the ways out.  The X16's banked RAM is not used yet.
 
 ### nk's own numbers (2026-12-09)
 
-`make` prints them (`-meminfo`).  C64: the main program ends at $a4ff,
+`make` prints them (`-meminfo`).  C64: the main program ends at $a5ff,
 below the font at $b000, which leaves four pages for the text's cache;
 eleven overlays (`src/c64/nk_platform.p8` has the list and says what is in
 each), 34 KB in `nkc64.non`.  X16: six overlays (RAM banks 1 to 6, 8 KB
 each; `src/cx16/nk_platform.p8`), the page store with its pages in banked
-RAM, used where they are (up to 64 KB of text; about 2.3 KB of main memory
+RAM, used where they are (up to 64 KB of text; about 4.4 KB of main memory
 are left).  The page store and what reads or writes a file through a
 page's address stay in main memory there.  Without overlays neither fits.
 Besides uilib's widgets, the overlays have the socket library (its two

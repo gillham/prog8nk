@@ -11,7 +11,8 @@
 ; F1 opens the menus (or C= and a menu's hotkey: C=-E, C=-B, C=-P), F3
 ; saves, F5 builds, F6 goes to the next error of the build, F7 shows the
 ; log; C=-O opens a file, C=-S saves, C=-Z undoes, C=-F finds, C=-G finds
-; the next, C=-L goes to a line, C=-Q or STOP quits.  (On the X16 C= is
+; the next, C=-L goes to a line, C=-R builds and runs the program (nk
+; ends), C=-Q or STOP quits.  (On the X16 C= is
 ; Alt.)  The cursor's line and column are on the right of the menu bar.
 ;
 ; On the C64 the program has overlays and needs an REU (the list of
@@ -52,6 +53,7 @@ main {
     const ubyte CMD_FIND_NEXT = 15
     const ubyte CMD_GOTO = 16
     const ubyte CMD_NEXT_ERROR = 17
+    const ubyte CMD_RUN = 18
 
     uilib.MenuItem[8] file_items = [
         ["&New", CMD_NEW, 0],
@@ -70,8 +72,9 @@ main {
         ["Find &next", CMD_FIND_NEXT, 0],
         ["&Go to line...", CMD_GOTO, 0]
     ]
-    uilib.MenuItem[5] build_items = [
+    uilib.MenuItem[6] build_items = [
         ["&Build", CMD_BUILD, 0],
+        ["&Run", CMD_RUN, 0],
         ["Next &error  f6", CMD_NEXT_ERROR, 0],
         ["&Log", CMD_LOG, 0],
         [uilib.NULL, 0, 0],
@@ -101,14 +104,15 @@ main {
 
     ; C64 OS's keys.  They come before the menus' hotkeys (E, B, P; the
     ; File menu's F is Find's: F1 opens that menu)
-    uilib.KeyCommand[7] key_commands = [
+    uilib.KeyCommand[8] key_commands = [
         ['o', uilib.MENU_MODS, CMD_OPEN],
         ['s', uilib.MENU_MODS, CMD_SAVE],
         ['q', uilib.MENU_MODS, CMD_QUIT],
         ['z', uilib.MENU_MODS, CMD_UNDO],
         ['f', uilib.MENU_MODS, CMD_FIND],
         ['g', uilib.MENU_MODS, CMD_FIND_NEXT],
-        ['l', uilib.MENU_MODS, CMD_GOTO]
+        ['l', uilib.MENU_MODS, CMD_GOTO],
+        ['r', uilib.MENU_MODS, CMD_RUN]
     ]
 
     ; the text's file name; empty for a new text
@@ -215,6 +219,7 @@ main {
                 CMD_GOTO -> search.go_to()
                 CMD_NEXT_ERROR -> search.next_error()
                 CMD_BUILD -> build.run()
+                CMD_RUN -> build.run_program()
                 CMD_CONNECT -> build.test()
                 CMD_LOG -> show_log()
                 CMD_SETTINGS -> config.edit()
@@ -243,6 +248,16 @@ main {
             name[0] = 0
             message("autostart: the main file could not be read")
         }
+    }
+
+    ; Run: nk ends here, and the program of the disk is started
+    sub launch(str program) {
+        if nk_features.AGENT
+            agent.stop()
+        build.done()
+        uilib.done()
+        nk_platform.screen_stop()
+        nk_platform.launch(program, uilib.current_drive)
     }
 
     ; the server's host as the network wants it, in build.ascii_host
@@ -532,6 +547,7 @@ build {
     ubyte live_row
     bool live                       ; it is on the screen
     bool live_saved                 ; ... and what was under it is kept
+    bool for_run                    ; Run: no key is waited for after a good build
 
     ; at the program's start, before xmem.require(): room for the files
     sub setup() {
@@ -572,7 +588,8 @@ build {
                     status = STATUS_NONE
             }
         }
-        if not nk_features.AUTOSTART {
+        bool good = status == STATUS_OK and error_count == 0 and not out_lost
+        if not nk_features.AUTOSTART and not (for_run and good) {
             say("press a key")
             void uilib.getkey()
         }
@@ -586,6 +603,15 @@ build {
             main.message("built")
         else
             main.message("not built: see the log (f7)")
+    }
+
+    ; Run: builds, and starts the first file that came back
+    sub run_program() {
+        for_run = true
+        run()
+        for_run = false
+        if status == STATUS_OK and error_count == 0 and not out_lost and out_count != 0
+            main.launch(out_names)
     }
 
     ; the connection's whole course; true when the end record came
