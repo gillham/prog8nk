@@ -29,16 +29,16 @@ expect 5:11
 key f6
 expect 1/2 4:
 # Edit, Find: from line 4 on to "start" in line 3, around the end
-key f1 right f
+key f8 right f
 wait find:
 type START
 key return
 expect 3:5
 # Edit, Find next: there is no other
-key f1 right n
+key f8 right n
 expect 3:5
 # Edit, Go to line
-key f1 right g
+key f8 right g
 wait line:
 type 2
 key return

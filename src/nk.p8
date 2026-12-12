@@ -8,13 +8,18 @@
 ; back to the disk.  The protocol is version 2: PROTOCOL.md of the server's
 ; repository (prog8nkd).
 ;
-; F1 opens the menus (or C= and a menu's hotkey: C=-E, C=-B, C=-P), F3
-; saves, F5 builds, F6 goes to the next error of the build, F7 shows the
-; log; C=-O opens a file, C=-S saves, C=-Z undoes, C=-F finds, C=-G finds
-; the next, C=-L goes to a line, C=-R builds and runs the program (nk
-; ends), F2 lists the project's files to go to one, C=-Q or STOP quits.
-; (On the X16 C= is Alt.)  The cursor's line and column are at the right
-; end of the editor's top line.
+; The keys: C= and a menu's letter opens that menu (C=-F File, C=-E
+; Edit, C=-P Project, C=-B Build, C=-T Options; on the X16 C= is Alt),
+; and CTRL and a letter is a command: CTRL-O opens a file, CTRL-S saves,
+; CTRL-Z undoes, CTRL-F finds, CTRL-G finds the next, CTRL-L goes to a
+; line, CTRL-B builds, CTRL-R builds and runs the program (nk ends),
+; CTRL-Q quits, and so does STOP, which asks first.  C= with cursor up or down moves a page
+; (and the X16's Page up and Page down).
+; F2 lists the project's files to go to one, F3 saves, F5 builds, F6
+; goes to the next error of the build, F7 shows the log, F1 shows the
+; keys (the block help), F8 opens the menus too, and closes them
+; (as C= and the open menu's letter does).  The cursor's line and column are at the right end of the
+; editor's top line.
 ;
 ; On the C64 the program has overlays and needs an REU (the list of
 ; overlays, the font and the text's page store are in
@@ -58,14 +63,16 @@ main {
     const ubyte CMD_PROJECT = 19
     const ubyte CMD_PROJECT_ADD = 20
     const ubyte CMD_PROJECT_REMOVE = 21
+    const ubyte CMD_HELP = 22
 
-    uilib.MenuItem[8] file_items = [
+    uilib.MenuItem[9] file_items = [
         ["&New", CMD_NEW, 0],
         ["&Open...", CMD_OPEN, 0],
         ["&Save", CMD_SAVE, 0],
         ["Save &as...", CMD_SAVE_AS, 0],
         ["&Drive...", CMD_DRIVE, 0],
         [uilib.NULL, 0, 0],
+        ["&Help  f1", CMD_HELP, 0],
         ["A&bout", CMD_ABOUT, 0],
         ["&Quit", CMD_QUIT, 0]
     ]
@@ -105,24 +112,31 @@ main {
     uilib.MenuBar bar = [&&menus[0], len(menus), 0, &&style]
 
     uilib.StatusItem[4] status_items = [
-        ["F1 Menu", uilib.KEY_F1, CMD_MENU],
+        ["F2 Files", uilib.KEY_F2, CMD_PROJECT],
         ["F3 Save", uilib.KEY_F3, CMD_SAVE],
         ["F5 Build", uilib.KEY_F5, CMD_BUILD],
         ["F7 Log", uilib.KEY_F7, CMD_LOG]
     ]
     uilib.StatusLine status_line = [&&status_items[0], len(status_items), 0, &&style]
 
-    ; C64 OS's keys.  They come before the menus' hotkeys (E, P, B, T; the
-    ; File menu's F is Find's: F1 opens that menu)
-    uilib.KeyCommand[8] key_commands = [
-        ['o', uilib.MENU_MODS, CMD_OPEN],
-        ['s', uilib.MENU_MODS, CMD_SAVE],
-        ['q', uilib.MENU_MODS, CMD_QUIT],
-        ['z', uilib.MENU_MODS, CMD_UNDO],
-        ['f', uilib.MENU_MODS, CMD_FIND],
-        ['g', uilib.MENU_MODS, CMD_FIND_NEXT],
-        ['l', uilib.MENU_MODS, CMD_GOTO],
-        ['r', uilib.MENU_MODS, CMD_RUN]
+    ; the X16's keys for a page (the KERNAL's codes)
+    const ubyte KEY_PAGE_UP = $82
+    const ubyte KEY_PAGE_DOWN = $02
+
+    str help_title = "Keys"         ; (in main memory: uilib draws it)
+
+    ; the commands' keys: CTRL and a letter.  (C= and a letter is a menu:
+    ; the two do not share a modifier, so they may share a letter.)
+    uilib.KeyCommand[9] key_commands = [
+        ['o', uilib.MOD_CTRL, CMD_OPEN],
+        ['s', uilib.MOD_CTRL, CMD_SAVE],
+        ['q', uilib.MOD_CTRL, CMD_QUIT],
+        ['z', uilib.MOD_CTRL, CMD_UNDO],
+        ['f', uilib.MOD_CTRL, CMD_FIND],
+        ['g', uilib.MOD_CTRL, CMD_FIND_NEXT],
+        ['l', uilib.MOD_CTRL, CMD_GOTO],
+        ['b', uilib.MOD_CTRL, CMD_BUILD],
+        ['r', uilib.MOD_CTRL, CMD_RUN]
     ]
 
     ; the text's file name; empty for a new text
@@ -187,6 +201,7 @@ main {
         uilib.statusline_draw(&&status_line)
         uilib.menu_set_shortcuts(&&key_commands[0], len(key_commands))
         uilib.edit_on_move = &search.show_position
+        uilib.menu_close_key = uilib.KEY_F8     ; the key that opens the menus closes them
 
         config.defaults()
         if config.load()
@@ -205,14 +220,47 @@ main {
             ubyte command = uilib.statusline_command(&&status_line, key)
             if command == 0
                 command = uilib.key_command(&&key_commands[0], len(key_commands), key)
-            if key == uilib.KEY_ESCAPE
+            if key == uilib.KEY_ESCAPE {
+                ; STOP (ESC) asks first: one STOP too many, after those
+                ; that closed a menu, must not end nk.  (A changed text
+                ; has its own question, in CMD_QUIT.)  STOP again, or
+                ; Return, stays.
+                if not uilib_store.modified and uilib.msg_box("Quit", "Leave nk?", "&Stay|&Quit", &&style) != 1
+                    continue
                 command = CMD_QUIT
+            }
             ; (shift and F5 on the C64: not a key command, which would
             ; want to know of the shift)
             if key == uilib.KEY_F6
                 command = CMD_NEXT_ERROR
-            if key == uilib.KEY_F2
-                command = CMD_PROJECT
+            if key == uilib.KEY_F1
+                command = CMD_HELP
+            ; (a key without a modifier for the menus: the agent's scripts
+            ; use it, which cannot hold C= on the X16)
+            if key == uilib.KEY_F8
+                command = CMD_MENU
+            ; C= (Alt) with cursor up or down: a page.  (Not CTRL: with
+            ; it, cursor down is the code of CTRL-Q.)  And the X16's
+            ; Page up and Page down keys.
+            if uilib.key_mods & uilib.MOD_COMMAND == uilib.MOD_CBM {
+                if key == uilib.KEY_UP {
+                    search.page(false)
+                    continue
+                }
+                if key == uilib.KEY_DOWN {
+                    search.page(true)
+                    continue
+                }
+            } else if not uilib.is_command_key() {
+                if key == KEY_PAGE_UP {
+                    search.page(false)
+                    continue
+                }
+                if key == KEY_PAGE_DOWN {
+                    search.page(true)
+                    continue
+                }
+            }
             if command == 0 {
                 ; C= and a menu's hotkey
                 ubyte index = uilib.menubar_find(&&bar, key)
@@ -243,6 +291,7 @@ main {
                 CMD_CONNECT -> build.test()
                 CMD_LOG -> show_log()
                 CMD_SETTINGS -> config.edit()
+                CMD_HELP -> help.show()
                 CMD_ABOUT -> void uilib.msg_box("About", "network kompile\nedit here,\ncompile there", "&Ok", &&style)
                 CMD_QUIT -> {
                     if files.may_lose()
@@ -408,6 +457,72 @@ files {
             uilib.ANSWER_DISCARD -> return true
         }
         return false
+    }
+}
+
+; F1: the keys, in a window, until a key.  The text is in the overlay
+; with this code (overlay_data), so it takes none of the main memory:
+; each line is copied to main.text for uilib, which is not in this
+; overlay, to draw.
+help {
+    %option overlay_data
+    const ubyte WIDTH = 36
+    const ubyte LINES = 10
+    const ubyte HEIGHT = LINES + 2
+
+    str menus_cbm = "c= f e p b t   opens a menu"
+    str menus_alt = "alt f e p b t  opens a menu"
+    str page_cbm = "c= up, c= down      a page"
+    str page_alt = "alt up, alt down    a page"
+    str keys = "ctrl-o open       ctrl-s save\nctrl-f find       ctrl-g next\nctrl-l go to line ctrl-z undo\nctrl-b build      ctrl-r run\nctrl-q quit       stop asks\n\nf2 files  f3 save  f5 build\nf6 next error      f7 log"
+
+    ubyte row
+
+    sub show() {
+        ubyte col = (uilib.screen_width - WIDTH) / 2
+        row = (uilib.screen_height - HEIGHT) / 2
+        uilib.dialog_window.theme = main.style.theme
+        uilib.dialog_window.color = main.style.color
+        uilib.dialog_window.shadow = main.style.shadow
+        uilib.dialog_title.text = main.help_title
+        uilib.dialog_title.color = main.style.color
+        uilib.dialog_window.title = &&uilib.dialog_title
+        uilib.dialog_window.start_col = col
+        uilib.dialog_window.start_row = row
+        uilib.dialog_window.width = WIDTH
+        uilib.dialog_window.height = HEIGHT
+        bool saved = uilib.save_rect(col, row, WIDTH + 1, HEIGHT + 1)
+        uilib.window(&&uilib.dialog_window)
+
+        bool alt = sys.target == 16
+        line(if alt menus_alt else menus_cbm)
+        ; the others: one after the other, to each "\n"
+        uword at = &keys
+        repeat {
+            line(at)
+            while @(at) != 0 and @(at) != '\n'
+                at++
+            if @(at) == 0
+                break
+            at++
+        }
+        line(if alt page_alt else page_cbm)
+
+        void uilib.getkey()
+        if saved
+            uilib.restore_rect()
+    }
+
+    ; a line of the text, up to its end or its "\n", into the window
+    sub line(uword from) {
+        ubyte i = 0
+        while i < len(main.text) - 1 and from[i] != 0 and from[i] != '\n' {
+            main.text[i] = from[i]
+            i++
+        }
+        main.text[i] = 0
+        row++
+        uilib.draw_text(uilib.dialog_window.start_col + 2, row, main.text, WIDTH - 4, main.style.color, false)
     }
 }
 
@@ -1041,6 +1156,20 @@ search {
     sub find_ask() {
         if ask("find: ", &&find_text, len(find_text) + 1) and find_text[0] != 0
             find()
+    }
+
+    ; a page up or down: the cursor goes as many lines as the window
+    ; shows, less one, and keeps its column where the line has it
+    sub page(bool down) {
+        uword step = main.view.height - 3
+        uword line = uilib.edit_line()
+        if down
+            line += step
+        else if line > step
+            line -= step
+        else
+            line = 1
+        void uilib.edit_goto(line, uilib.edit_col())
     }
 
     sub go_to() {

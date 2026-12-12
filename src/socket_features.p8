@@ -1,4 +1,4 @@
-; nk's copy of the socket library's switches (at d2c5fb8; it has to have
+; nk's copy of the socket library's switches (at 1613415; it has to have
 ; every constant of that file), for both machines: without UDP, which nk
 ; does not use.  The others are the library's.
 socket_features {
@@ -27,4 +27,12 @@ socket_features {
     ; (Calypso) so is the driver's 1491 byte datagram buffer.  For programs
     ; that use only TCP.
     const bool UDP = false
+
+    ; ZiModem (the X16 serial / WiFi card): the serial speed init() asks
+    ; the modem for once it has found it (at any speed from 300 baud up):
+    ; 0 115200, 1 230400, 2 460800, 3 921600.  230400 has passed a 10
+    ; minute soak; 460800 and up lose a command reply now and then.  If the
+    ; modem does not answer at that speed the driver looks for it again
+    ; (driver_info() names the speed in use).  Not written to the modem.
+    const ubyte ZIMODEM_SPEED = 1
 }

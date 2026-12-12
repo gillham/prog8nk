@@ -41,7 +41,7 @@
 ; files and Run's way out (which call
 ; each other: a call from one overlay into another costs 47 bytes of
 ; main memory for each subroutine that is called so)
-%overlay 12, files, config, project, uilib.drive_choose, main.launch, nk_platform.launch
+%overlay 12, help, files, config, project, uilib.drive_choose, main.launch, nk_platform.launch
 nk_platform {
     %option ignore_unused
 

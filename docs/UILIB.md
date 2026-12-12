@@ -10,11 +10,11 @@ it is tested) and the comment at the top of `src/uilib.p8`.
 
 ## Which version
 
-`p8lib.lock` pins uilib at `65e9fd6`, which has all of this, and the
+`p8lib.lock` pins uilib at `0be2218`, which has all of this, and the
 editor's position (`edit_line()`, `edit_col()`, `edit_on_move`),
 `edit_goto()` and `edit_find()` (uilib's README, "The cursor's
 position, go to, find"), which nk's block `search` uses: the position
-on the menu bar, Find (C=-F), Find next (C=-G), Go to line (C=-L) and the
+on the menu bar, Find (CTRL-F), Find next (CTRL-G), Go to line (CTRL-L) and the
 build's errors one after the other (F6).  What an
 IDE-type tool needs came in these, since `8f085b9`:
 
@@ -46,6 +46,35 @@ IDE-type tool needs came in these, since `8f085b9`:
   yank buffer.
 - `65e9fd6` a file's old version is scratched with `"s:name"` (see
   "The Commander X16").
+- `56f22ae` the X16 with the keyboard scanner: ESC is STOP, its own
+  cursor keys, tables for ISO.
+- `0be2218` a key that closes the menus (`uilib.menu_close_key`, 0 by
+  default), and C= with the open menu's own letter closes it.
+
+nk's keys: C= (Alt on the X16) and a letter opens a menu, CTRL and a
+letter is a command (`main.key_commands`, with `MOD_CTRL`), so the two
+may share a letter: C=-F is the File menu, CTRL-F is Find.  C= with cursor
+up or down moves a page (`search.page()`: the editor gives those keys
+back), and so do the X16's Page up and Page down; not CTRL with them,
+because cursor down with CTRL is the code of CTRL-Q.  STOP in the
+editor asks before it ends nk.  F1 shows the keys (the block `help`,
+with its text in its overlay: `%option overlay_data`); F8 opens the
+menus without a modifier, which the agent's scripts need on the X16.
+F8 closes them again (`uilib.menu_close_key`), and so does C= with the
+open menu's own letter.  uilib takes CTRL-I and CTRL-X as Tab and back-Tab.
+
+To close the menus with F8 too (uilib `0be2218`; the lock pins an older
+one), nk sets the close key once at start-up:
+
+```prog8
+uilib.menu_close_key = uilib.KEY_F8
+```
+
+`menu_run()` then takes F8 as STOP: the menu closes and `menubar_run()`
+returns 0, as it does for STOP.  The key is compared without its
+modifiers, and pop-up menus close with it too.  From the same version,
+C=-F with the File menu open closes it (before, it closed File and
+opened it again); C= with another menu's letter still moves there.
 
 A later uilib comes with `p8lib update`.
 

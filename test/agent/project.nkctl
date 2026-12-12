@@ -16,10 +16,10 @@ key return
 when Replace: key y
 expect saved
 # Project, Add this file
-key f1 right right a
+key f8 right right a
 expect added to the project
 # File, New: the main file
-key f1 n
+key f8 n
 expect new text
 line %import proja
 line main {
@@ -33,7 +33,7 @@ type projb.p8
 key return
 when Replace: key y
 expect saved
-key f1 right right a
+key f8 right right a
 expect added to the project
 # Build: the error is in the module, which is opened for it
 key f5

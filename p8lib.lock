@@ -1,12 +1,12 @@
 {
   "libraries": {
     "socket": {
-      "commit": "d2c5fb8551d3fad7ec8a58f2f1130a7f3a16914d",
+      "commit": "1613415544dc5cd7bc450cfd88d88d9fcccb0173",
       "git": "https://github.com/p8ug/prog8socket",
       "requested": {}
     },
     "uilib": {
-      "commit": "65e9fd671666904f6b8f84fad80f06180a3e110d",
+      "commit": "0be221805707c5f0c6f5c19df280a407125ef905",
       "git": "https://github.com/p8ug/prog8uilib",
       "requested": {}
     }
